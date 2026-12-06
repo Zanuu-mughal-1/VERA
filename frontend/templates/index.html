@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VERA — Verified Evidence Resume Analyzer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="site-shell">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a href="/" class="brand">
+          <span class="brand-mark">V</span>
+          <span class="brand-text">
+            <span class="brand-name">VERA</span>
+            <span class="brand-sub">Verified Evidence Resume Analyzer</span>
+          </span>
+        </a>
+
+        <div class="topbar-meta">
+          <span id="engine-status-pill" class="status-pill status-pill--{{ 'warn' if settings.provider == 'mock' else 'ok' }}">
+            <span class="status-dot"></span>
+            <span id="engine-status-text">{{ settings.provider }} &middot; {{ settings.model }}</span>
+          </span>
+          <a href="#workspace" class="topbar-link">Evaluate</a>
+          <a href="#results-section" id="nav-results-link" class="topbar-link is-hidden">Shortlist</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-wrap">
+      <!-- Editorial Masthead -->
+      <section class="masthead">
+        <div class="masthead-grid">
+          <div class="masthead-copy">
+            <div class="eyebrow">Evidence-Grounded Screening</div>
+            <h1 class="display-title">
+              Every judgement traced back to a line <em>someone actually wrote.</em>
+            </h1>
+            <p class="masthead-lead">
+              Extract weighted requirements from any job posting, match them against blinded resumes,
+              GitHub repositories, and portfolio work, and review a deterministic ranking with verbatim source quotes.
+            </p>
+          </div>
+
+          <aside class="masthead-aside" aria-label="Evaluation pipeline stages">
+            <div class="aside-row">
+              <span class="mono-index">01</span>
+              <div>
+                <div class="aside-title">Weighted JD Extraction</div>
+                <div class="aside-desc">Required vs. preferred criteria parsed dynamically.</div>
+              </div>
+            </div>
+            <div class="aside-row">
+              <span class="mono-index">02</span>
+              <div>
+                <div class="aside-title">Blinded Evidence Matching</div>
+                <div class="aside-desc">PII redacted prior to qualification scoring.</div>
+              </div>
+            </div>
+            <div class="aside-row">
+              <span class="mono-index">03</span>
+              <div>
+                <div class="aside-title">Link Enrichment</div>
+                <div class="aside-desc">Supplementary GitHub &amp; portfolio verification.</div>
+              </div>
+            </div>
+            <div class="aside-row">
+              <span class="mono-index">04</span>
+              <div>
+                <div class="aside-title">Deterministic Scoring</div>
+                <div class="aside-desc">70% must-have &middot; 10% preferred &middot; 15% exp &middot; 5% external.</div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- Workspace Input Form -->
+      <section id="workspace" class="workspace-section">
+        <form id="evaluate-form" novalidate>
+          <!-- Engine & Options Bar -->
+          <div class="config-strip">
+            <div class="config-group">
+              <label class="field-label" for="provider-select">Engine Provider</label>
+              <select id="provider-select" name="provider" class="control-input">
+                <option value="mock" {% if settings.provider == 'mock' %}selected{% endif %}>mock (Offline keyword baseline)</option>
+                <option value="openai" {% if settings.provider == 'openai' %}selected{% endif %}>openai (LLM evidence grading)</option>
+                <option value="anthropic" {% if settings.provider == 'anthropic' %}selected{% endif %}>anthropic (Claude evidence grading)</option>
+              </select>
+            </div>
+
+            <div class="config-group {% if settings.provider == 'mock' %}is-hidden{% endif %}" id="model-group">
+              <label class="field-label" for="model-input">Model</label>
+              <input id="model-input" name="model" type="text" class="control-input" value="{{ settings.model if settings.provider != 'mock' else 'gpt-4o-mini' }}" placeholder="Model name">
+            </div>
+
+            <div class="config-group">
+              <label class="field-label" for="top-n-input">Shortlist Limit</label>
+              <input id="top-n-input" name="top_n" type="number" min="3" max="50" value="10" class="control-input control-input--narrow">
+            </div>
+
+            <div class="config-checks">
+              <label class="check-label">
+                <input type="checkbox" id="enrich-checkbox" name="enrich" checked>
+                <span>Follow GitHub &amp; portfolio links</span>
+              </label>
+            </div>
+          </div>
+
+          <div id="provider-notice" class="notice-banner notice-banner--warn {% if settings.provider != 'mock' %}is-hidden{% endif %}">
+            Offline baseline active — it matches keywords without distinguishing listed skills from production work. Switch to OpenAI or Anthropic (with keys in <code>.env</code>) for full evidence grading.
+          </div>
+
+          <!-- Dual-Column Inputs -->
+          <div class="input-grid">
+            <!-- Left: Job Description -->
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <span class="mono-index">A</span>
+                  <h2 class="panel-title">Job Description</h2>
+                </div>
+                {% if sample_jd_exists %}
+                <button type="button" id="load-sample-jd-btn" class="btn-ghost">Load bundled sample JD</button>
+                {% endif %}
+              </div>
+
+              <div class="field-block">
+                <label class="sr-only" for="jd-text">Paste job description</label>
+                <textarea
+                  id="jd-text"
+                  name="jd_text"
+                  class="control-textarea"
+                  rows="11"
+                  placeholder="Paste any job posting here — AI Engineer, QA Analyst, Business Analyst, Data Architect, Support Engineer, or any role. Include requirements for accurate weighting."
+                ></textarea>
+              </div>
+
+              <div class="upload-row">
+                <label class="file-drop" id="jd-dropzone" for="jd-file-input">
+                  <input type="file" id="jd-file-input" name="jd_file" accept=".pdf,.docx,.txt,.md" hidden>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span id="jd-file-label">Or upload a JD file (.pdf, .docx, .txt, .md)</span>
+                </label>
+                <button type="button" id="jd-file-clear" class="btn-ghost is-hidden">Clear file</button>
+              </div>
+
+              {% if sample_jd_exists %}
+              <label class="check-label check-label--subtle">
+                <input type="checkbox" id="use-sample-jd" name="use_sample_jd">
+                <span>Use bundled sample JD (<code>senior_ai_engineer.md</code>)</span>
+              </label>
+              {% endif %}
+            </article>
+
+            <!-- Right: Candidate Resumes -->
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <span class="mono-index">B</span>
+                  <h2 class="panel-title">Candidate Resumes</h2>
+                </div>
+                <span class="panel-hint">1 resume &rarr; verdict &middot; 2+ &rarr; ranked shortlist</span>
+              </div>
+
+              <label class="dropzone" id="resume-dropzone" for="resume-files-input">
+                <input type="file" id="resume-files-input" name="resumes" accept=".pdf,.docx" multiple hidden>
+                <div class="dropzone-icon" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+                </div>
+                <div class="dropzone-title">Drop resume files here or click to browse</div>
+                <div class="dropzone-sub">Supports PDF and DOCX. Embedded hyperlinks (GitHub, portfolio, LinkedIn) are extracted automatically.</div>
+              </label>
+
+              <ul id="resume-file-list" class="file-list is-hidden" aria-live="polite"></ul>
+
+              {% if sample_resume_count > 0 %}
+              <div class="sample-box">
+                <label class="check-label">
+                  <input type="checkbox" id="use-sample-resumes" name="use_sample_resumes">
+                  <span>Use the {{ sample_resume_count }} bundled sample resumes</span>
+                </label>
+                <p class="sample-caption">Includes 8 contrasting personas testing production depth, keyword stuffing, and GitHub link enrichment.</p>
+              </div>
+              {% endif %}
+            </article>
+          </div>
+
+          <div class="submit-bar">
+            <div id="form-error" class="form-error is-hidden" role="alert"></div>
+            <button type="submit" id="submit-btn" class="btn-primary">
+              <span id="submit-btn-label">Evaluate Candidates</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            </button>
+          </div>
+
+          <div id="loading-bar" class="loading-bar is-hidden" aria-live="polite">
+            <div class="loading-track"><div class="loading-fill"></div></div>
+            <div class="loading-text">Extracting job requirements, redacting PII, and verifying candidate evidence&hellip;</div>
+          </div>
+        </form>
+      </section>
+
+      <!-- Results Workspace -->
+      <section id="results-section" class="results-section is-hidden" aria-live="polite">
+        <div class="results-header">
+          <div>
+            <div class="eyebrow">Evaluation Output</div>
+            <h2 id="results-heading" class="section-display">Shortlist</h2>
+            <p id="results-subheading" class="results-sub"></p>
+          </div>
+
+          <div class="export-bar" id="export-bar">
+            <a id="export-xlsx" href="#" class="btn-outline is-hidden">Excel Workbook (.xlsx)</a>
+            <a id="export-req-csv" href="#" class="btn-outline">Requirements (.csv)</a>
+            <a id="export-rank-csv" href="#" class="btn-outline">Ranking (.csv)</a>
+            <a id="export-json" href="#" class="btn-outline">Raw JSON</a>
+          </div>
+        </div>
+
+        <!-- Extracted JD Requirements -->
+        <details class="jd-accordion" open>
+          <summary class="jd-summary">
+            <span>Extracted Job Requirements &mdash; <strong id="jd-role-title"></strong></span>
+            <span id="jd-exp-badge" class="mono-tag"></span>
+          </summary>
+          <div class="jd-body">
+            <div>
+              <h3 class="mini-heading">Required (Must-Have)</h3>
+              <ul id="jd-must-list" class="req-pill-list"></ul>
+            </div>
+            <div>
+              <h3 class="mini-heading">Preferred (Nice-to-Have)</h3>
+              <ul id="jd-nice-list" class="req-pill-list"></ul>
+            </div>
+          </div>
+        </details>
+
+        <!-- Single-Candidate Verdict or Ranked Shortlist -->
+        <div id="candidates-container"></div>
+
+        <!-- Failed Files Notice -->
+        <div id="failed-container" class="failed-box is-hidden"></div>
+
+        <!-- Requirements Preview Table -->
+        <details class="matrix-accordion">
+          <summary class="jd-summary">
+            <span>Requirements Verification Matrix</span>
+            <span class="mono-tag" id="matrix-count-tag">0 rows</span>
+          </summary>
+          <div class="matrix-controls">
+            <input type="search" id="matrix-search" class="control-input" placeholder="Filter by candidate, requirement, or quote...">
+            <div class="filter-pills" id="matrix-filter-pills">
+              <button type="button" class="filter-pill is-active" data-status="ALL">All</button>
+              <button type="button" class="filter-pill" data-status="Yes">Satisfied</button>
+              <button type="button" class="filter-pill" data-status="Partial">Partial</button>
+              <button type="button" class="filter-pill" data-status="Weak">Weak</button>
+              <button type="button" class="filter-pill" data-status="No">Missing</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr id="matrix-head-row"></tr>
+              </thead>
+              <tbody id="matrix-body"></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <span>VERA &mdash; Verified Evidence Resume Analyzer</span>
+        <span>Advisory evidence tool &middot; Human recruiters make the hiring decision</span>
+      </div>
+    </footer>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

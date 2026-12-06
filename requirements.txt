@@ -1,0 +1,13 @@
+pydantic>=2.7
+python-dotenv>=1.0
+pymupdf>=1.24
+python-docx>=1.1
+streamlit>=1.37
+flask>=3.0
+httpx>=0.27
+beautifulsoup4>=4.12
+openai>=1.40
+anthropic>=0.39
+openpyxl>=3.1
+reportlab>=4.2
+pytest>=8.0
