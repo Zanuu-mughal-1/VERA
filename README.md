@@ -1,5 +1,4 @@
 # VERA — Verified Evidence Resume Analyzer
-**[Live demo →](https://quebec-resume-evaluation.streamlit.app/)**
 An agentic screening system that reads a job description, parses resumes,
 follows the links inside them (GitHub, portfolio), matches each JD requirement
 to **evidence** rather than keywords, and produces a ranked, explainable
@@ -36,7 +35,7 @@ Two rules the whole design hangs on:
 | 2 | JD Analyzer + Resume Extractor (structured outputs) | **done** |
 | 3 | Blinding, skill ontology, evidence matcher | **done** |
 | 4 | Validator + deterministic scoring | **done** |
-| 5 | Streamlit recruiter dashboard | **done** |
+| 5 | Web recruiter dashboard (Flask) | **done** |
 | 6 | GitHub / portfolio enrichment, LinkedIn handler | **done** |
 | 7 | Verdict + feedback for single-candidate review | **done** |
 | 8 | Evaluation harness against ground truth | next |
@@ -53,12 +52,12 @@ cp .env.example .env      # fill in keys when you reach step 2
 ## Run it
 
 ```bash
-streamlit run frontend/streamlit_app.py
+python frontend/web_app.py
 ```
 
-Paste any job description, upload any resumes, get a ranked list. It works with
-no API key at all — the sidebar defaults to an offline keyword baseline. Switch
-the provider to OpenAI or Anthropic in the sidebar (with a key in `.env`) for
+Then open `http://localhost:8501`. Paste any job description, upload any resumes, get a ranked list. It works with
+no API key at all — the UI defaults to an offline keyword baseline. Switch
+the provider to OpenAI or Anthropic in the UI (with a key in `.env`) for
 real evidence grading.
 
 Command line, if you want it:
@@ -150,21 +149,15 @@ recruiter can sort by "must-have + No" and see every gap in one view. Experience
 gets its own row stating the comparison plainly, e.g. *"JD asks for 5+ years;
 resume shows 6.5."* CSV and JSON exports are available alongside it.
 
-## Deploying it
+## Running & deploying it
 
-The app runs locally with `streamlit run frontend/streamlit_app.py`, which serves
-on localhost only and stops when the process does. For a permanent public link,
-push this repo to GitHub and deploy on Streamlit Community Cloud:
-
-1. Sign in at share.streamlit.io with GitHub.
-2. Pick this repo, branch `main`, main file path `frontend/streamlit_app.py`.
-3. Under Advanced settings, add any API keys as secrets (`OPENAI_API_KEY`,
-   `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`). The app reads Streamlit secrets and
-   environment variables interchangeably, so nothing in the code changes.
+The web app runs locally with `python frontend/web_app.py` (serving on port `8501`
+by default, or `PORT` if set in the environment). Configure any API keys
+(`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`) via environment
+variables or `.env`.
 
 With no keys configured the app still works — it falls back to the offline
-keyword baseline, which is why the deployed demo never shows an error page to a
-first-time visitor.
+keyword baseline.
 
 ## Any job, not just this one
 

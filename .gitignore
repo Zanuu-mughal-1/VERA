@@ -6,6 +6,3 @@ venv/
 .pytest_cache/
 out/
 *.egg-info/
-
-# streamlit local secrets (never commit)
-.streamlit/secrets.toml
