@@ -74,6 +74,8 @@ def _experience_points(
 
 def _external_points(matches: List[RequirementMatch], budget: float) -> float:
     """Credit for verified evidence found outside the resume."""
+    # Count each source type once so several quotes from GitHub cannot
+    # earn more credit than a single verified GitHub quote.
     external = {
         e.source
         for m in matches
@@ -99,6 +101,7 @@ def score_candidate(
     must_earned, must_possible = _coverage(by_id, job.must_haves)
     must_points = (must_earned / must_possible * s.weight_must_have) if must_possible else 0.0
 
+    # Award the full optional budget when the job lists no optional criteria.
     nice_earned, nice_possible = _coverage(by_id, job.nice_to_haves)
     nice_points = (
         (nice_earned / nice_possible * s.weight_nice_to_have) if nice_possible else s.weight_nice_to_have

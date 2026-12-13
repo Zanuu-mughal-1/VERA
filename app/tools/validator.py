@@ -100,6 +100,7 @@ def validate_matches(
     total_experience_years: Optional[float] = None,
 ) -> Tuple[List[RequirementMatch], List[Flag]]:
     """sources maps EvidenceSource value -> raw text of that source."""
+    # Normalize each source once; it may be checked against many quotes.
     normalised = {k: _normalise(v) for k, v in sources.items()}
     flags: List[Flag] = []
     out: List[RequirementMatch] = []
@@ -124,6 +125,7 @@ def validate_matches(
                 )
         match.evidence = kept
 
+        # Reassess the match using only the quotes that survived verification.
         supported = _supported_strength(match)
         if supported.rank < match.strength.rank:
             flags.append(

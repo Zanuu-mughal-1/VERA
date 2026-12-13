@@ -130,6 +130,8 @@ def process_candidate(
         job, profile, blinded_text, github_text or None, portfolio_text or None
     )
 
+    # Verify quotes against the same text the matcher received, including the
+    # redacted resume rather than its original text.
     sources = {
         "resume": blinded_text,
         "github": github_text,
@@ -140,6 +142,7 @@ def process_candidate(
         matches, sources, profile.total_experience_years
     )
 
+    # Score only after unsupported quotes have been removed or downgraded.
     score, breakdown, notes = score_candidate(
         job, matches, profile.total_experience_years
     )
@@ -188,6 +191,7 @@ def run(
         try:
             out.results.append(process_candidate(out.job, path, cid, enrich=enrich))
         except Exception as exc:
+            # Keep the failed resume visible in the batch without ranking it.
             out.results.append(
                 CandidateResult(
                     report=CandidateReport(candidate_id=cid),
