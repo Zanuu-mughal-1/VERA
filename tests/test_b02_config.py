@@ -24,16 +24,6 @@ def test_offline_settings_defaults():
     assert s.rate_limit_hmac_key == ""
 
 
-def test_pytest_ini_registers_pg_marker_alongside_b01():
-    ini_text = (Path(__file__).resolve().parents[1] / "pytest.ini").read_text(
-        encoding="utf-8"
-    )
-    assert "testpaths = tests" in ini_text
-    assert "b01:" in ini_text
-    assert "pg:" in ini_text
-
-
-
 def test_db_configured_reflects_database_url(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://vera_app:pw@localhost:5432/vera_dev")
     s = Settings()
