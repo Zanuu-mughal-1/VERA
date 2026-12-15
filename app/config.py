@@ -73,6 +73,9 @@ class Settings:
 
     # Optional B02 PostgreSQL persistence, session, and trusted-proxy settings.
     database_url: str = field(default_factory=lambda: _env("DATABASE_URL"))
+    database_migration_url: str = field(
+        default_factory=lambda: _env("DATABASE_MIGRATION_URL")
+    )
     database_admin_url: str = field(default_factory=lambda: _env("DATABASE_ADMIN_URL"))
     session_secret_key: str = field(default_factory=lambda: _env("SESSION_SECRET_KEY"))
     session_cookie_secure: bool = field(
