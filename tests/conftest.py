@@ -31,7 +31,18 @@ if str(ROOT) not in sys.path:
 # not overwrite variables that already exist, so a developer's .env cannot
 # switch the tests to a real provider.
 os.environ["LLM_PROVIDER"] = "mock"
-for _key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GITHUB_TOKEN"):
+for _key in (
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GITHUB_TOKEN",
+    "DATABASE_URL",
+    "DATABASE_ADMIN_URL",
+    "SESSION_SECRET_KEY",
+    "SESSION_COOKIE_SECURE",
+    "RATE_LIMIT_HMAC_KEY",
+    "TRUSTED_PROXY_COUNT",
+    "TRUSTED_PROXY_CIDRS",
+):
     os.environ[_key] = ""
 
 from app.config import get_settings, override  # noqa: E402

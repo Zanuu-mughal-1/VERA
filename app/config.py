@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 try:
     from dotenv import load_dotenv
@@ -18,8 +18,33 @@ except ImportError:  # python-dotenv is optional
     pass
 
 
+_TRUTHY = {"1", "true", "yes", "on"}
+_FALSY = {"0", "false", "no", "off"}
+
+
 def _env(key: str, default: str = "") -> str:
     return os.environ.get(key, default).strip()
+
+
+def _env_bool(key: str, default: bool) -> bool:
+    raw = os.environ.get(key, "").strip().lower()
+    if not raw:
+        return default
+    if raw in _TRUTHY:
+        return True
+    if raw in _FALSY:
+        return False
+    return default
+
+
+def _env_int(key: str, default: int) -> int:
+    raw = os.environ.get(key, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except (ValueError, TypeError):
+        return default
 
 
 @dataclass
@@ -45,6 +70,33 @@ class Settings:
     weight_nice_to_have: float = 10.0
     weight_experience: float = 15.0
     weight_external: float = 5.0
+
+    # Optional B02 PostgreSQL persistence, session, and trusted-proxy settings.
+    database_url: str = field(default_factory=lambda: _env("DATABASE_URL"))
+    database_admin_url: str = field(default_factory=lambda: _env("DATABASE_ADMIN_URL"))
+    session_secret_key: str = field(default_factory=lambda: _env("SESSION_SECRET_KEY"))
+    session_cookie_secure: bool = field(
+        default_factory=lambda: _env_bool("SESSION_COOKIE_SECURE", True)
+    )
+    trusted_proxy_count: int = field(
+        default_factory=lambda: max(0, _env_int("TRUSTED_PROXY_COUNT", 0))
+    )
+    trusted_proxy_cidrs: str = field(
+        default_factory=lambda: _env("TRUSTED_PROXY_CIDRS")
+    )
+    rate_limit_hmac_key: str = field(
+        default_factory=lambda: _env("RATE_LIMIT_HMAC_KEY")
+    )
+
+    def db_configured(self) -> bool:
+        return bool(self.database_url)
+
+    def trusted_proxy_cidr_list(self) -> List[str]:
+        return [
+            entry.strip()
+            for entry in self.trusted_proxy_cidrs.split(",")
+            if entry.strip()
+        ]
 
     def model_name(self) -> str:
         if self.provider == "openai":

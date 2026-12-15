@@ -10,3 +10,6 @@ anthropic>=0.39
 openpyxl>=3.1
 reportlab>=4.2
 pytest>=8.0
+sqlalchemy>=2.0
+psycopg[binary]>=3.2
+alembic>=1.13
