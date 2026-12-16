@@ -17,6 +17,29 @@ SQL_SEC_FUNCS = ROOT / "scripts" / "dba_security_functions_b02.sql"
 MIGRATION_0002 = ROOT / "alembic" / "versions" / "0002_security_rls_and_functions.py"
 TEST_DB_SUFFIX_RE = re.compile(r"^.*_test$")
 
+EXPECTED_DBA_SECURITY_FUNCTIONS = {
+    "is_active_workspace_member",
+    "is_job_accessible",
+    "is_run_accessible",
+    "is_run_candidate_accessible",
+    "list_user_workspaces",
+    "list_workspace_members",
+    "is_user_workspace_member",
+    "count_workspace_owners",
+    "workspace_exists",
+    "first_active_workspace",
+    "get_user_workspace_role",
+    "list_user_membership_workspace_ids",
+    "auth_authenticate_and_issue_session",
+    "auth_lookup_session",
+    "auth_set_active_workspace",
+    "auth_revoke_session",
+    "auth_revoke_all_user_sessions",
+    "auth_prune_expired",
+    "trg_02_membership_hierarchy_and_cleanup",
+    "trg_bump_permission_revision",
+}
+
 
 def _strip_sql_comments(sql_text: str) -> str:
     no_block = re.sub(r"/\*.*?\*/", "", sql_text, flags=re.DOTALL)
@@ -49,7 +72,7 @@ def _check_sec_funcs_installed(conn) -> bool:
     cnt = conn.execute(
         sa.text(
             """
-            SELECT COUNT(*)
+            SELECT COUNT(DISTINCT p.proname)
             FROM pg_catalog.pg_proc p
             JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
             WHERE n.nspname = 'vera_security'
@@ -90,9 +113,27 @@ def test_dba_security_functions_sql_hardening():
     assert SQL_SEC_FUNCS.exists(), "Missing scripts/dba_security_functions_b02.sql"
     clean_sql = _strip_sql_comments(SQL_SEC_FUNCS.read_text(encoding="utf-8"))
     stripped = clean_sql.strip()
-    assert stripped.startswith("BEGIN;")
+    assert stripped.startswith("\\set ON_ERROR_STOP on")
+    assert re.search(r"\\set\s+ON_ERROR_STOP\s+on\s+BEGIN;", stripped)
     assert stripped.endswith("COMMIT;")
     assert "current_setting('is_superuser') <> 'on'" in clean_sql
+    assert "count(DISTINCT p.proname)" in clean_sql
+    assert "v_fn_count <> 20" in clean_sql
+    assert "dba_security_functions_b02.sql post-check failed" in clean_sql
+
+    # PostgreSQL grammar special expressions (COALESCE, NULLIF, GREATEST, LEAST, EXTRACT)
+    # must never be prefixed with pg_catalog. (e.g. pg_catalog.extract(epoch FROM ...) fails parsing).
+    forbidden_kw_qual = re.compile(
+        r"\bpg_catalog\.(?:nullif|coalesce|greatest|least|extract)\s*\(",
+        flags=re.IGNORECASE,
+    )
+    assert not forbidden_kw_qual.search(clean_sql)
+    assert MIGRATION_0002.exists(), "Missing alembic/versions/0002_security_rls_and_functions.py"
+    migration_0002_src = MIGRATION_0002.read_text(encoding="utf-8")
+    assert not forbidden_kw_qual.search(migration_0002_src)
+    assert "count(DISTINCT p.proname)" in migration_0002_src
+    assert "v_fn_count <> 20" in migration_0002_src
+    assert "Missing DBA security functions from scripts/dba_security_functions_b02.sql" in migration_0002_src
 
     # Zero embedded passwords
     assert not re.search(r"\bPASSWORD\s+'", clean_sql, flags=re.IGNORECASE)
@@ -123,7 +164,11 @@ def test_dba_security_functions_sql_hardening():
     ]
 
     for fn in expected_rls_reader_funcs:
-        assert f"vera_security.{fn}" in clean_sql
+        assert re.search(
+            rf"CREATE\s+OR\s+REPLACE\s+FUNCTION\s+vera_security\.{fn}\s*\(",
+            clean_sql,
+            flags=re.IGNORECASE,
+        )
         assert re.search(
             rf"ALTER\s+FUNCTION\s+vera_security\.{fn}\([^)]*\)\s+OWNER\s+TO\s+vera_rls_reader",
             clean_sql,
@@ -136,7 +181,11 @@ def test_dba_security_functions_sql_hardening():
         )
 
     for fn in expected_sec_owner_funcs:
-        assert f"vera_security.{fn}" in clean_sql
+        assert re.search(
+            rf"CREATE\s+OR\s+REPLACE\s+FUNCTION\s+vera_security\.{fn}\s*\(",
+            clean_sql,
+            flags=re.IGNORECASE,
+        )
         assert re.search(
             rf"ALTER\s+FUNCTION\s+vera_security\.{fn}\([^)]*\)\s+OWNER\s+TO\s+vera_security_owner",
             clean_sql,
@@ -180,6 +229,87 @@ def test_dba_security_functions_sql_hardening():
             clean_sql,
             flags=re.IGNORECASE,
         )
+
+
+def test_public_execute_acl_detection_is_consistent_and_valid():
+    """Verify PUBLIC EXECUTE checks avoid invalid has_function_privilege('PUBLIC', ...) everywhere."""
+    sql_text = _strip_sql_comments(SQL_SEC_FUNCS.read_text(encoding="utf-8"))
+    mig_text = MIGRATION_0002.read_text(encoding="utf-8")
+    test_text = Path(__file__).read_text(encoding="utf-8")
+
+    invalid_public_priv_re = re.compile(
+        r"has_function_privilege\s*\(\s*['\"]PUBLIC['\"]",
+        flags=re.IGNORECASE,
+    )
+    assert not invalid_public_priv_re.search(sql_text)
+    assert not invalid_public_priv_re.search(mig_text)
+    # Exclude this test function's docstring/regex definition when scanning test_text
+    assert not invalid_public_priv_re.search(test_text.split("def test_public_execute_acl_detection_is_consistent_and_valid")[0])
+    assert not invalid_public_priv_re.search(test_text.split("def test_0002_migration_offline_sql_generation")[1])
+
+    acl_pattern = re.compile(
+        r"pg_catalog\.aclexplode\(\s*COALESCE\(\s*p\.proacl\s*,\s*pg_catalog\.acldefault\(\s*'f'\s*,\s*p\.proowner\s*\)\s*\)\s*\)\s+AS\s+acl"
+        r".*?acl\.grantee\s*=\s*0"
+        r".*?acl\.privilege_type\s*=\s*'EXECUTE'",
+        flags=re.DOTALL,
+    )
+    assert acl_pattern.search(sql_text), "DBA script post-check must use aclexplode(..., acldefault('f', ...)) for PUBLIC ACL detection"
+    assert acl_pattern.search(mig_text), "0002 preflight must use aclexplode(..., acldefault('f', ...)) for PUBLIC ACL detection"
+    assert acl_pattern.search(test_text), "Live PG test query must use aclexplode(..., acldefault('f', ...)) for PUBLIC ACL detection"
+
+    # Both scripts must enforce the exact 20-function validation
+    assert "SELECT pg_catalog.count(DISTINCT p.proname)::integer" in sql_text
+    assert "SELECT pg_catalog.count(DISTINCT p.proname)::integer" in mig_text
+
+
+def test_trg_02_uses_unforgeable_session_user_identity_and_preserves_trg_01():
+    """Verify SECURITY DEFINER trg_02 does not compare current_user to caller roles and preserves trg_01."""
+    sql_text = _strip_sql_comments(SQL_SEC_FUNCS.read_text(encoding="utf-8"))
+    mig_text = MIGRATION_0002.read_text(encoding="utf-8")
+
+    trg02_match = re.search(
+        r"CREATE\s+OR\s+REPLACE\s+FUNCTION\s+vera_security\.trg_02_membership_hierarchy_and_cleanup\(\).*?\$\$;" ,
+        sql_text,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    assert trg02_match is not None, "Missing trg_02_membership_hierarchy_and_cleanup definition"
+    trg02_body = trg02_match.group(0)
+
+    assert "SECURITY DEFINER" in trg02_body
+    # Inside SECURITY DEFINER, current_user is vera_security_owner, never the caller.
+    assert not re.search(r"\bcurrent_user\b", trg02_body)
+
+    assert re.search(r"v_is_operator\s+boolean\s*:=\s*\(\s*session_user\s*=\s*'vera_operator'\s*\)\s*;", trg02_body)
+    assert re.search(
+        r"v_is_owner_with_usage\s+boolean\s*:=\s*pg_catalog\.pg_has_role\(\s*session_user\s*,\s*v_expected_owner\s*,\s*'USAGE'\s*\)\s*;",
+        trg02_body,
+    )
+    assert re.search(
+        r"pg_catalog\.pg_has_role\(\s*session_user\s*,\s*v_expected_owner\s*,\s*'SET'\s*\)"
+        r".*?AND\s+NOT\s+pg_catalog\.pg_has_role\(\s*session_user\s*,\s*v_expected_owner\s*,\s*'USAGE'\s*\)",
+        trg02_body,
+        flags=re.DOTALL,
+    )
+    assert re.search(
+        r"RAISE\s+EXCEPTION\s+'Runtime role % cannot create, modify, or delete owner memberships'\s*,\s*session_user\s*;",
+        trg02_body,
+    )
+    assert "count_workspace_owners" in trg02_body
+    assert "v_actor_rank" in trg02_body
+    assert "UPDATE vera_security.user_sessions" in trg02_body
+
+    # Preserve trg_01_membership_invoker_guard() as SECURITY INVOKER runtime guard
+    trg01_match = re.search(
+        r"CREATE\s+OR\s+REPLACE\s+FUNCTION\s+vera_security\.trg_01_membership_invoker_guard\(\).*?\$\$;",
+        mig_text,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    assert trg01_match is not None, "Missing trg_01_membership_invoker_guard definition in 0002"
+    trg01_body = trg01_match.group(0)
+    assert "SECURITY INVOKER" in trg01_body
+    assert "current_user = 'vera_operator'" in trg01_body
+    assert "pg_catalog.pg_has_role(current_user, v_expected_owner, 'USAGE')" in trg01_body
+    assert "Runtime role % cannot mutate owner memberships" in trg01_body
 
 
 def test_0002_migration_offline_sql_generation(capsys):
@@ -476,7 +606,12 @@ def test_pg_0002_security_functions_rls_triggers_and_pool_reset():
                        pg_catalog.pg_get_userbyid(p.proowner) AS owner,
                        p.prosecdef,
                        p.proconfig,
-                       pg_catalog.has_function_privilege('PUBLIC', p.oid, 'EXECUTE') AS pub_exec
+                       EXISTS (
+                           SELECT 1
+                           FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) AS acl
+                           WHERE acl.grantee = 0
+                             AND acl.privilege_type = 'EXECUTE'
+                       ) AS pub_exec
                 FROM pg_catalog.pg_proc p
                 JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
                 WHERE n.nspname = 'vera_security'
@@ -485,7 +620,9 @@ def test_pg_0002_security_functions_rls_triggers_and_pool_reset():
                 """
             )
         ).all()
-        assert len(fn_rows) >= 20
+        # Exact name coverage prevents overloads from inflating the expected count.
+        assert {row[0] for row in fn_rows} == EXPECTED_DBA_SECURITY_FUNCTIONS
+        assert len(fn_rows) >= len(EXPECTED_DBA_SECURITY_FUNCTIONS)
         for name, owner, prosecdef, proconfig, pub_exec in fn_rows:
             assert owner in {"vera_rls_reader", "vera_security_owner"}, f"Unexpected owner for {name}: {owner}"
             assert prosecdef is True
@@ -616,6 +753,49 @@ def test_pg_0002_security_functions_rls_triggers_and_pool_reset():
                         ),
                         {"w": ws_id, "u": recruiter_id},
                     )
+
+        # Runtime vera_app blocked even when acting as workspace owner on owner-level mutations
+        with app_engine.begin() as conn:
+            bind_rls_context(conn, user_id=owner1_id, workspace_id=ws_id)
+            with pytest.raises(DBAPIError):
+                with conn.begin_nested():
+                    conn.execute(
+                        sa.text(
+                            "UPDATE public.workspace_memberships SET role = 'owner' "
+                            "WHERE workspace_id = :w AND user_id = :u"
+                        ),
+                        {"w": ws_id, "u": recruiter_id},
+                    )
+            with pytest.raises(DBAPIError):
+                with conn.begin_nested():
+                    conn.execute(
+                        sa.text(
+                            "DELETE FROM public.workspace_memberships "
+                            "WHERE workspace_id = :w AND user_id = :u"
+                        ),
+                        {"w": ws_id, "u": owner2_id},
+                    )
+
+        # Authorized direct vera_test_admin (without SET LOCAL ROLE, via inherited vera_test_owner USAGE)
+        # can mutate owner memberships while last-owner protection remains active
+        extra_owner_id = uuid.uuid4()
+        with admin_engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO public.users (id, email, password_hash) "
+                    "VALUES (:u, :e, extensions.crypt('PilotPass123!', extensions.gen_salt('bf', 4)))"
+                ),
+                {"u": extra_owner_id, "e": f"eo-{ws_id.hex[:8]}@example.com"},
+            )
+            conn.execute(
+                sa.text("INSERT INTO public.workspace_memberships (workspace_id, user_id, role) VALUES (:w, :u, 'owner')"),
+                {"w": ws_id, "u": extra_owner_id},
+            )
+            conn.execute(
+                sa.text("DELETE FROM public.workspace_memberships WHERE workspace_id = :w AND user_id = :u"),
+                {"w": ws_id, "u": extra_owner_id},
+            )
+            conn.execute(sa.text("DELETE FROM public.users WHERE id = :u"), {"u": extra_owner_id})
 
         # 5. Pool checkin resets GUCs cleanly
         with app_engine.connect() as conn:

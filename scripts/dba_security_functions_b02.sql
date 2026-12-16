@@ -5,6 +5,8 @@
 -- All SECURITY DEFINER functions declare fixed search_path excluding public, use 100%
 -- schema-qualified names, revoke PUBLIC EXECUTE, and grant minimal explicit EXECUTE.
 
+\set ON_ERROR_STOP on
+
 BEGIN;
 
 DO $$
@@ -48,8 +50,8 @@ BEGIN
     END IF;
 
     BEGIN
-        v_uid := pg_catalog.nullif(pg_catalog.current_setting('app.current_user_id', true), '')::uuid;
-        v_ws_id := pg_catalog.nullif(pg_catalog.current_setting('app.current_workspace_id', true), '')::uuid;
+        v_uid := NULLIF(pg_catalog.current_setting('app.current_user_id', true), '')::uuid;
+        v_ws_id := NULLIF(pg_catalog.current_setting('app.current_workspace_id', true), '')::uuid;
     EXCEPTION WHEN invalid_text_representation THEN
         RETURN false;
     END;
@@ -90,7 +92,7 @@ BEGIN
     END IF;
 
     BEGIN
-        v_uid := pg_catalog.nullif(pg_catalog.current_setting('app.current_user_id', true), '')::uuid;
+        v_uid := NULLIF(pg_catalog.current_setting('app.current_user_id', true), '')::uuid;
     EXCEPTION WHEN invalid_text_representation THEN
         RETURN false;
     END;
@@ -195,7 +197,7 @@ DECLARE
     v_uid uuid;
 BEGIN
     BEGIN
-        v_uid := pg_catalog.nullif(pg_catalog.current_setting('app.current_user_id', true), '')::uuid;
+        v_uid := NULLIF(pg_catalog.current_setting('app.current_user_id', true), '')::uuid;
     EXCEPTION WHEN invalid_text_representation THEN
         RETURN;
     END;
@@ -290,7 +292,7 @@ BEGIN
       AND wm.role = 'owner'
       AND wm.is_active IS TRUE;
 
-    RETURN pg_catalog.coalesce(v_cnt, 0);
+    RETURN COALESCE(v_cnt, 0);
 END
 $$;
 
@@ -477,7 +479,7 @@ BEGIN
             'locked'::text,
             NULL::uuid,
             NULL::uuid,
-            pg_catalog.greatest(1, pg_catalog.ceil(pg_catalog.extract(epoch FROM (v_locked_until - v_now)))::integer);
+            GREATEST(1, pg_catalog.ceil(EXTRACT(epoch FROM (v_locked_until - v_now)))::integer);
         RETURN;
     END IF;
 
@@ -489,7 +491,7 @@ BEGIN
     IF FOUND AND v_user.is_active IS TRUE AND p_password IS NOT NULL THEN
         v_valid := (extensions.crypt(p_password, v_user.password_hash) = v_user.password_hash);
     ELSE
-        PERFORM extensions.crypt(pg_catalog.coalesce(p_password, ''), v_dummy_hash);
+        PERFORM extensions.crypt(COALESCE(p_password, ''), v_dummy_hash);
         v_valid := false;
     END IF;
 
@@ -730,11 +732,8 @@ SET search_path = pg_catalog, vera_security, extensions, pg_temp
 AS $$
 DECLARE
     v_expected_owner text := CASE WHEN pg_catalog.current_database() ~ '^.*_test$' THEN 'vera_test_owner' ELSE 'vera_admin' END;
-    v_is_operator boolean := (session_user = 'vera_operator' AND current_user = 'vera_operator');
-    v_is_owner_with_usage boolean := (
-        current_user = v_expected_owner
-        AND pg_catalog.pg_has_role(session_user, v_expected_owner, 'USAGE')
-    );
+    v_is_operator boolean := (session_user = 'vera_operator');
+    v_is_owner_with_usage boolean := pg_catalog.pg_has_role(session_user, v_expected_owner, 'USAGE');
     v_ws_id uuid := CASE WHEN TG_OP = 'DELETE' THEN OLD.workspace_id ELSE NEW.workspace_id END;
     v_target_uid uuid := CASE WHEN TG_OP = 'DELETE' THEN OLD.user_id ELSE NEW.user_id END;
     v_actor_id uuid;
@@ -743,8 +742,11 @@ DECLARE
     v_old_rank integer;
     v_new_rank integer;
 BEGIN
-    -- Reject SET ROLE escalation when session_user lacks inherited USAGE option
-    IF current_user = v_expected_owner AND NOT pg_catalog.pg_has_role(session_user, v_expected_owner, 'USAGE') THEN
+    -- Inside SECURITY DEFINER (owned by vera_security_owner), current_user is the function owner,
+    -- never the caller. Rely on unforgeable session_user (paired with SECURITY INVOKER trg_01)
+    -- and reject SET ROLE escalation when session_user holds SET without inherited USAGE.
+    IF pg_catalog.pg_has_role(session_user, v_expected_owner, 'SET')
+       AND NOT pg_catalog.pg_has_role(session_user, v_expected_owner, 'USAGE') THEN
         RAISE EXCEPTION 'Session user % lacks inherited USAGE privilege on %', session_user, v_expected_owner;
     END IF;
 
@@ -752,11 +754,11 @@ BEGIN
     IF NOT (v_is_operator OR v_is_owner_with_usage) THEN
         IF (TG_OP IN ('INSERT', 'UPDATE') AND NEW.role = 'owner')
            OR (TG_OP IN ('UPDATE', 'DELETE') AND OLD.role = 'owner') THEN
-            RAISE EXCEPTION 'Runtime role % cannot create, modify, or delete owner memberships', current_user;
+            RAISE EXCEPTION 'Runtime role % cannot create, modify, or delete owner memberships', session_user;
         END IF;
 
         BEGIN
-            v_actor_id := pg_catalog.nullif(pg_catalog.current_setting('app.current_user_id', true), '')::uuid;
+            v_actor_id := NULLIF(pg_catalog.current_setting('app.current_user_id', true), '')::uuid;
         EXCEPTION WHEN invalid_text_representation THEN
             v_actor_id := NULL;
         END;
@@ -929,6 +931,83 @@ BEGIN
     EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION vera_security.auth_prune_expired(integer, integer) TO %I', v_owner_role);
     EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION vera_security.trg_02_membership_hierarchy_and_cleanup() TO %I', v_owner_role);
     EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION vera_security.trg_bump_permission_revision() TO %I', v_owner_role);
+END
+$$;
+
+DO $$
+DECLARE
+    v_fn_count integer;
+    v_bad_fn text;
+BEGIN
+    SELECT pg_catalog.count(DISTINCT p.proname)::integer
+    INTO v_fn_count
+    FROM pg_catalog.pg_proc p
+    JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'vera_security'
+      AND p.proname IN (
+          'is_active_workspace_member', 'is_job_accessible', 'is_run_accessible', 'is_run_candidate_accessible',
+          'list_user_workspaces', 'list_workspace_members',
+          'is_user_workspace_member', 'count_workspace_owners', 'workspace_exists',
+          'first_active_workspace', 'get_user_workspace_role', 'list_user_membership_workspace_ids',
+          'auth_authenticate_and_issue_session', 'auth_lookup_session', 'auth_set_active_workspace',
+          'auth_revoke_session', 'auth_revoke_all_user_sessions', 'auth_prune_expired',
+          'trg_02_membership_hierarchy_and_cleanup', 'trg_bump_permission_revision'
+      );
+
+    IF v_fn_count <> 20 THEN
+        RAISE EXCEPTION 'dba_security_functions_b02.sql post-check failed: expected 20 functions in vera_security, found %', v_fn_count;
+    END IF;
+
+    SELECT p.proname
+    INTO v_bad_fn
+    FROM pg_catalog.pg_proc p
+    JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'vera_security'
+      AND p.proname IN (
+          'is_active_workspace_member', 'is_job_accessible', 'is_run_accessible', 'is_run_candidate_accessible',
+          'list_user_workspaces', 'list_workspace_members',
+          'is_user_workspace_member', 'count_workspace_owners', 'workspace_exists',
+          'first_active_workspace', 'get_user_workspace_role', 'list_user_membership_workspace_ids',
+          'auth_authenticate_and_issue_session', 'auth_lookup_session', 'auth_set_active_workspace',
+          'auth_revoke_session', 'auth_revoke_all_user_sessions', 'auth_prune_expired',
+          'trg_02_membership_hierarchy_and_cleanup', 'trg_bump_permission_revision'
+      )
+      AND (
+          p.prosecdef IS NOT TRUE
+          OR EXISTS (
+              SELECT 1
+              FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) AS acl
+              WHERE acl.grantee = 0
+                AND acl.privilege_type = 'EXECUTE'
+          )
+          OR NOT EXISTS (
+              SELECT 1
+              FROM pg_catalog.unnest(COALESCE(p.proconfig, ARRAY[]::text[])) cfg
+              WHERE cfg = 'search_path=pg_catalog, vera_security, extensions, pg_temp'
+          )
+          OR (
+              p.proname IN (
+                  'is_active_workspace_member', 'is_job_accessible', 'is_run_accessible', 'is_run_candidate_accessible',
+                  'list_user_workspaces', 'list_workspace_members',
+                  'is_user_workspace_member', 'count_workspace_owners', 'workspace_exists',
+                  'first_active_workspace', 'get_user_workspace_role', 'list_user_membership_workspace_ids'
+              )
+              AND pg_catalog.pg_get_userbyid(p.proowner) IS DISTINCT FROM 'vera_rls_reader'
+          )
+          OR (
+              p.proname IN (
+                  'auth_authenticate_and_issue_session', 'auth_lookup_session', 'auth_set_active_workspace',
+                  'auth_revoke_session', 'auth_revoke_all_user_sessions', 'auth_prune_expired',
+                  'trg_02_membership_hierarchy_and_cleanup', 'trg_bump_permission_revision'
+              )
+              AND pg_catalog.pg_get_userbyid(p.proowner) IS DISTINCT FROM 'vera_security_owner'
+          )
+      )
+    LIMIT 1;
+
+    IF v_bad_fn IS NOT NULL THEN
+        RAISE EXCEPTION 'dba_security_functions_b02.sql post-check failed for function %', v_bad_fn;
+    END IF;
 END
 $$;
 

@@ -76,7 +76,7 @@ def _preflight_roles_and_security_functions() -> None:
             END IF;
 
             -- Verify all 20 DBA security functions exist with expected owner, SECURITY DEFINER, safe search_path, and PUBLIC revoked
-            SELECT pg_catalog.count(*)::integer
+            SELECT pg_catalog.count(DISTINCT p.proname)::integer
             INTO v_fn_count
             FROM pg_catalog.pg_proc p
             JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
@@ -111,10 +111,15 @@ def _preflight_roles_and_security_functions() -> None:
               )
               AND (
                   p.prosecdef IS NOT TRUE
-                  OR pg_catalog.has_function_privilege('PUBLIC', p.oid, 'EXECUTE')
+                  OR EXISTS (
+                      SELECT 1
+                      FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) AS acl
+                      WHERE acl.grantee = 0
+                        AND acl.privilege_type = 'EXECUTE'
+                  )
                   OR NOT EXISTS (
                       SELECT 1
-                      FROM pg_catalog.unnest(pg_catalog.coalesce(p.proconfig, ARRAY[]::text[])) cfg
+                      FROM pg_catalog.unnest(COALESCE(p.proconfig, ARRAY[]::text[])) cfg
                       WHERE cfg = 'search_path=pg_catalog, vera_security, extensions, pg_temp'
                   )
                   OR (
