@@ -22,6 +22,7 @@
         </a>
 
         <div class="topbar-meta">
+          <a href="{{ url_for('static', filename='site/index.html') }}" class="topbar-link">Explore VERA</a>
           <span id="engine-status-pill" class="status-pill status-pill--{{ 'warn' if settings.provider == 'mock' else 'ok' }}">
             <span class="status-dot"></span>
             <span id="engine-status-text">{{ settings.provider }} &middot; {{ settings.model }}</span>
