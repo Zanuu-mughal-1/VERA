@@ -15,6 +15,7 @@ from app.config import Settings, get_settings, override
 def test_offline_settings_defaults():
     s = Settings()
     assert s.database_url == ""
+    assert s.database_migration_url == ""
     assert s.database_admin_url == ""
     assert s.db_configured() is False
     assert s.session_secret_key == ""
@@ -111,6 +112,7 @@ def test_dotenv_cannot_leak_b02_settings_into_offline_tests(tmp_path: Path):
     # conftest.py pre-blanks these keys so python-dotenv load_dotenv() cannot inject .env values.
     for key in (
         "DATABASE_URL",
+        "DATABASE_MIGRATION_URL",
         "DATABASE_ADMIN_URL",
         "SESSION_SECRET_KEY",
         "SESSION_COOKIE_SECURE",
@@ -126,6 +128,7 @@ def test_dotenv_cannot_leak_b02_settings_into_offline_tests(tmp_path: Path):
         "\n".join(
             [
                 "DATABASE_URL=postgresql+psycopg://user:pw@localhost:5432/prod_db",
+                "DATABASE_MIGRATION_URL=postgresql+psycopg://migrator:pw@localhost:5432/prod_db",
                 "DATABASE_ADMIN_URL=postgresql+psycopg://admin:pw@localhost:5432/prod_db",
                 "SESSION_SECRET_KEY=super-secret-value-that-must-not-leak-1234",
                 "SESSION_COOKIE_SECURE=false",
@@ -141,6 +144,7 @@ def test_dotenv_cannot_leak_b02_settings_into_offline_tests(tmp_path: Path):
     s = get_settings(refresh=True)
 
     assert s.database_url == ""
+    assert s.database_migration_url == ""
     assert s.database_admin_url == ""
     assert s.db_configured() is False
     assert s.session_secret_key == ""

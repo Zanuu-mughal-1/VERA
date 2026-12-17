@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.api.v1 import v1_bp  # noqa: E402
+from app.auth import register_auth_blueprint  # noqa: E402
 from app.config import get_settings, override  # noqa: E402
 from app.pipeline import CandidateResult, RunResult, run  # noqa: E402
 from app.reporting.export import (  # noqa: E402
@@ -77,6 +79,9 @@ app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024  # 50 MB total batch limit
 # Keep a bounded in-memory cache of recent runs for instant Excel/CSV/JSON downloads.
 _RUN_CACHE: "OrderedDict[str, RunResult]" = OrderedDict()
 _MAX_CACHED_RUNS = 12
+
+register_auth_blueprint(app)
+app.register_blueprint(v1_bp)
 
 
 def _cache_run(outcome: RunResult) -> str:

@@ -7,8 +7,11 @@ Python 3.9 compatible: no PEP 604 unions anywhere in this project.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from concurrent.futures import Executor, Future
+from contextlib import contextmanager
+from contextvars import ContextVar, copy_context
+from dataclasses import dataclass, field, replace
+from typing import Any, Callable, Dict, Iterator, List, Optional, TypeVar
 
 try:
     from dotenv import load_dotenv
@@ -73,6 +76,9 @@ class Settings:
 
     # Optional B02 PostgreSQL persistence, session, and trusted-proxy settings.
     database_url: str = field(default_factory=lambda: _env("DATABASE_URL"))
+    database_migration_url: str = field(
+        default_factory=lambda: _env("DATABASE_MIGRATION_URL")
+    )
     database_admin_url: str = field(default_factory=lambda: _env("DATABASE_ADMIN_URL"))
     session_secret_key: str = field(default_factory=lambda: _env("SESSION_SECRET_KEY"))
     session_cookie_secure: bool = field(
@@ -121,13 +127,56 @@ class Settings:
 
 
 _settings: Optional[Settings] = None
+_task_settings: ContextVar[Optional[Settings]] = ContextVar(
+    "vera_task_settings", default=None
+)
+_T = TypeVar("_T")
 
 
 def get_settings(refresh: bool = False) -> Settings:
+    """Return task-local scoped Settings if active (unless refresh=True), else global Settings."""
     global _settings
+    if not refresh:
+        scoped = _task_settings.get()
+        if scoped is not None:
+            return scoped
     if _settings is None or refresh:
         _settings = Settings()
     return _settings
+
+
+@contextmanager
+def scoped_settings(
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    base: Optional[Settings] = None,
+) -> Iterator[Settings]:
+    """Bind an isolated Settings clone via ContextVar for task/request execution."""
+    parent = base if base is not None else get_settings()
+    cloned = replace(parent)
+    if provider:
+        cloned.provider = provider.strip().lower()
+    if model:
+        if cloned.provider == "openai":
+            cloned.openai_model = model
+        elif cloned.provider == "anthropic":
+            cloned.anthropic_model = model
+    token = _task_settings.set(cloned)
+    try:
+        yield cloned
+    finally:
+        _task_settings.reset(token)
+
+
+def run_in_scoped_executor(
+    executor: Executor,
+    fn: Callable[..., _T],
+    *args: Any,
+    **kwargs: Any,
+) -> Future[_T]:
+    """Submit a callable to a thread pool preserving the active ContextVar settings."""
+    ctx = copy_context()
+    return executor.submit(ctx.run, fn, *args, **kwargs)
 
 
 def override(provider: Optional[str] = None, model: Optional[str] = None) -> Settings:
