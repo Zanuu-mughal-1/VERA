@@ -996,6 +996,7 @@ def claim_next_task(
     worker_id: str,
     lease_seconds: float = 60.0,
     workspace_id: Optional[uuid.UUID] = None,
+    task_id: Optional[uuid.UUID] = None,
 ) -> Optional[ClaimedTask]:
     """Claim next queued/expired task using `FOR UPDATE SKIP LOCKED` and `clock_timestamp()`,
     while failing exhausted tasks (`attempts >= max_attempts`) visibly.
@@ -1007,8 +1008,16 @@ def claim_next_task(
         raise ValidationRbacError("lease_seconds must be positive.")
 
     # Mark expired or queued tasks that have reached max_attempts as terminally failed
-    exhaust_ws_clause = "AND workspace_id = :ws_id " if workspace_id is not None else ""
-    exhaust_params: Dict[str, Any] = {"ws_id": workspace_id} if workspace_id is not None else {}
+    exhaust_clauses: List[str] = []
+    exhaust_params: Dict[str, Any] = {}
+    if workspace_id is not None:
+        exhaust_clauses.append("AND workspace_id = :ws_id")
+        exhaust_params["ws_id"] = workspace_id
+    if task_id is not None:
+        exhaust_clauses.append("AND id = :task_id")
+        exhaust_params["task_id"] = task_id
+    exhaust_extra_clause = " ".join(exhaust_clauses)
+
     conn.execute(
         text(
             f"""
@@ -1024,7 +1033,7 @@ def claim_next_task(
                       state = 'queued'
                       OR (state = 'claimed' AND lease_expires_at < pg_catalog.clock_timestamp())
                   )
-                  {exhaust_ws_clause}
+                  {exhaust_extra_clause}
                 RETURNING workspace_id, run_id
             )
             UPDATE public.evaluation_runs er
@@ -1039,8 +1048,16 @@ def claim_next_task(
         exhaust_params,
     )
 
-    ws_clause = "AND workspace_id = :ws_id " if workspace_id is not None else ""
-    sel_params: Dict[str, Any] = {"ws_id": workspace_id} if workspace_id is not None else {}
+    sel_clauses: List[str] = []
+    sel_params: Dict[str, Any] = {}
+    if workspace_id is not None:
+        sel_clauses.append("AND workspace_id = :ws_id")
+        sel_params["ws_id"] = workspace_id
+    if task_id is not None:
+        sel_clauses.append("AND id = :task_id")
+        sel_params["task_id"] = task_id
+    sel_extra_clause = " ".join(sel_clauses)
+
     candidate_row = conn.execute(
         text(
             f"""
@@ -1051,7 +1068,7 @@ def claim_next_task(
                 OR (state = 'claimed' AND lease_expires_at < pg_catalog.clock_timestamp())
             )
               AND attempts < max_attempts
-              {ws_clause}
+              {sel_extra_clause}
             ORDER BY created_at ASC, id ASC
             FOR UPDATE SKIP LOCKED
             LIMIT 1
@@ -1063,7 +1080,7 @@ def claim_next_task(
     if candidate_row is None:
         return None
 
-    task_id, task_ws_id, run_id, _attempts, max_attempts, _lease_gen, trace_id = candidate_row
+    claimed_task_id, task_ws_id, run_id, _attempts, max_attempts, _lease_gen, trace_id = candidate_row
     new_token = uuid.uuid4()
     updated = conn.execute(
         text(
@@ -1086,7 +1103,7 @@ def claim_next_task(
             "claim_token": new_token,
             "worker_id": clean_worker,
             "lease_secs": float(lease_seconds),
-            "task_id": task_id,
+            "task_id": claimed_task_id,
             "ws_id": task_ws_id,
         },
     ).one()
@@ -1105,7 +1122,7 @@ def claim_next_task(
     )
 
     return ClaimedTask(
-        task_id=task_id,
+        task_id=claimed_task_id,
         workspace_id=task_ws_id,
         run_id=run_id,
         attempts=int(updated[0]),
