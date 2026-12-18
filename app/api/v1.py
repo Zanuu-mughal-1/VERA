@@ -9,8 +9,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import io
 import json
 import uuid
+import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -18,6 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from flask import Blueprint, Response, g, jsonify, make_response, request
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from app.auth import api_error_response, register_auth_blueprint
 from app.auth.rbac import (
@@ -53,10 +56,31 @@ from app.services.run_uploads import (
     cleanup_run_upload_bundle,
     persist_run_upload_bundle,
 )
+from app.storage.sources import (
+    ALLOWED_SOURCE_KINDS,
+    get_source_checked,
+    get_source_passages_checked,
+    list_application_sources_checked,
+    register_and_ingest_source,
+    reindex_source_version,
+    request_source_purge,
+    validate_external_origin_url,
+)
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_EXTERNAL_UPLOAD_BYTES = 2 * 1024 * 1024
+MAX_EXTERNAL_REQUEST_BYTES = MAX_EXTERNAL_UPLOAD_BYTES + 16 * 1024
 MAX_BATCH_FILES = 50
 ALLOWED_RESUME_EXTENSIONS = frozenset({".pdf", ".docx"})
+_ALLOWED_PDF_MIMETYPES = frozenset({"", "application/pdf", "application/x-pdf", "application/octet-stream"})
+_ALLOWED_DOCX_MIMETYPES = frozenset(
+    {
+        "",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/octet-stream",
+        "application/zip",
+    }
+)
 ALLOWED_JOB_STATUSES = frozenset({"open", "paused", "closed", "archived"})
 ALLOWED_APP_STAGES = frozenset(
     {"submitted", "screened", "shortlisted", "interviewing", "offer", "hired", "rejected", "withdrawn"}
@@ -113,9 +137,14 @@ def _no_store_v1_headers(response: Response) -> Response:
 @v1_bp.app_errorhandler(413)
 def _handle_v1_payload_too_large(_exc: Any):
     if request.path == "/api/v1" or request.path.startswith("/api/v1/"):
+        msg = (
+            "External source snapshot exceeds 2 MB limit."
+            if getattr(request, "max_content_length", None) == MAX_EXTERNAL_REQUEST_BYTES
+            else "Total upload size exceeds the 50 MB limit."
+        )
         return api_error_response(
             "PAYLOAD_TOO_LARGE",
-            "Total upload size exceeds the 50 MB limit.",
+            msg,
             413,
             retryable=False,
         )
@@ -180,6 +209,42 @@ def _parse_optional_string(body: Dict[str, Any], field_name: str) -> Optional[st
     if not isinstance(val, str):
         raise ValidationRbacError(f"{field_name} must be a string.")
     return val
+
+
+def _read_bounded_upload(file_storage: Any, max_bytes: int) -> Optional[bytes]:
+    """Read at most ``max_bytes + 1`` bytes from an uploaded file stream; return ``None`` if exceeded."""
+    stream = getattr(file_storage, "stream", None) or file_storage
+    data = stream.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        return None
+    return data
+
+
+def _validate_resume_upload(suffix: str, raw_mimetype: Optional[str], raw_bytes: bytes) -> str:
+    """Validate uploaded resume MIME type and container/magic signature against extension."""
+    clean_mime = (raw_mimetype or "").split(";", 1)[0].strip().lower()
+    if suffix == ".pdf":
+        if clean_mime not in _ALLOWED_PDF_MIMETYPES:
+            raise ValidationRbacError(f"Content-Type {clean_mime!r} does not match .pdf resume upload.")
+        if not raw_bytes.lstrip().startswith(b"%PDF-"):
+            raise ValidationRbacError("Uploaded .pdf file does not have a valid %PDF- header.")
+        return "application/pdf"
+
+    if suffix == ".docx":
+        if clean_mime not in _ALLOWED_DOCX_MIMETYPES:
+            raise ValidationRbacError(f"Content-Type {clean_mime!r} does not match .docx resume upload.")
+        if not raw_bytes.startswith(b"PK\x03\x04"):
+            raise ValidationRbacError("Uploaded .docx file is not a valid ZIP/OOXML container.")
+        try:
+            with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+                names = set(zf.namelist())
+        except (zipfile.BadZipFile, ValueError) as exc:
+            raise ValidationRbacError("Uploaded .docx file is malformed.") from exc
+        if "[Content_Types].xml" not in names or "word/document.xml" not in names:
+            raise ValidationRbacError("Uploaded .docx archive does not contain required OOXML entries.")
+        return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+    raise ValidationRbacError(f"Unsupported file extension {suffix!r}; allowed: .pdf, .docx.")
 
 
 def _get_session_and_token() -> Tuple[SessionIdentity, str]:
@@ -1162,12 +1227,12 @@ def submit_evaluation_run(job_id_raw: str) -> Response:
             suffix = Path(orig_name).suffix.lower()
             if suffix not in ALLOWED_RESUME_EXTENSIONS:
                 raise ValidationRbacError(f"Unsupported resume file extension {suffix!r}; allowed: .pdf, .docx.")
-            data = fs.read()
+            data = _read_bounded_upload(fs, MAX_UPLOAD_BYTES - total_bytes)
+            if data is None:
+                return api_error_response("PAYLOAD_TOO_LARGE", "Total upload size exceeds 50 MB limit.", 413)
             if not data:
                 raise ValidationRbacError("Uploaded resume files must not be empty.")
             total_bytes += len(data)
-            if total_bytes > MAX_UPLOAD_BYTES:
-                return api_error_response("PAYLOAD_TOO_LARGE", "Total upload size exceeds 50 MB limit.", 413)
             digest = hashlib.sha256(data).hexdigest()
             file_hashes.append(digest)
             raw_uploads.append((suffix, digest, data))
@@ -1530,5 +1595,474 @@ def export_run(run_id_raw: str) -> Response:
         )
         eff_top_n = req_top_n if req_top_n is not None else snap_top_n
         return _json_ok(_apply_top_n_presentation(payload, eff_top_n))
+    except Exception as exc:
+        return _handle_rbac_or_db_error(exc)
+
+
+# ---------------------------------------------------------------------------
+# B03 Data Foundation Endpoints (Immutable Sources, Passages, Purge Tasks)
+# ---------------------------------------------------------------------------
+
+
+def _load_application_job_flags(conn: Any, workspace_id: uuid.UUID, application_id: uuid.UUID) -> Tuple[uuid.UUID, bool]:
+    row = conn.execute(
+        text(
+            "SELECT a.job_id, j.is_restricted "
+            "FROM public.applications a "
+            "JOIN public.jobs j ON j.workspace_id = a.workspace_id AND j.id = a.job_id "
+            "WHERE a.workspace_id = :ws_id AND a.id = :app_id"
+        ),
+        {"ws_id": workspace_id, "app_id": application_id},
+    ).one_or_none()
+    if row is None:
+        raise ResourceNotFoundError("Application not found.")
+    return row[0], bool(row[1])
+
+
+def _load_source_job_flags(conn: Any, workspace_id: uuid.UUID, source_id: uuid.UUID) -> Tuple[uuid.UUID, bool]:
+    row = conn.execute(
+        text(
+            "SELECT s.job_id, j.is_restricted "
+            "FROM public.sources s "
+            "JOIN public.jobs j ON j.workspace_id = s.workspace_id AND j.id = s.job_id "
+            "WHERE s.workspace_id = :ws_id AND s.id = :src_id"
+        ),
+        {"ws_id": workspace_id, "src_id": source_id},
+    ).one_or_none()
+    if row is None:
+        raise ResourceNotFoundError("Source not found.")
+    return row[0], bool(row[1])
+
+
+@v1_bp.route("/applications/<app_id_raw>/sources", methods=["GET", "POST"])
+def application_sources_collection(app_id_raw: str) -> Response:
+    try:
+        session, raw_token = _get_session_and_token()
+        ws_id = _resolve_target_workspace_id(session)
+        app_id = _parse_uuid(app_id_raw, "application_id")
+        settings = get_settings()
+        engine = get_auth_engine(settings)
+
+        if request.method == "GET":
+            expected_rev = _resolve_expected_permission_revision()
+            with engine.begin() as conn:
+                payload = list_application_sources_checked(
+                    conn,
+                    raw_token=raw_token,
+                    method=request.method,
+                    provided_csrf=None,
+                    workspace_id=ws_id,
+                    application_id=app_id,
+                    settings=settings,
+                    expected_permission_revision=expected_rev,
+                )
+                return _json_ok(payload)
+
+        # POST: register multipart resume or JSON external summary snapshot
+        trace_id = getattr(g, "trace_id", None) or f"tr_{uuid.uuid4().hex[:16]}"
+        content_type_lc = (request.content_type or "").lower()
+        is_multipart = content_type_lc.startswith("multipart/form-data")
+
+        retention_until: Optional[datetime] = None
+        external_origin: Optional[str] = None
+        if is_multipart:
+            if request.max_content_length is None or request.max_content_length > MAX_UPLOAD_BYTES:
+                request.max_content_length = MAX_UPLOAD_BYTES
+            if request.content_length is not None and request.content_length > MAX_UPLOAD_BYTES:
+                return api_error_response("PAYLOAD_TOO_LARGE", "Uploaded source exceeds 50 MB limit.", 413)
+            expected_rev = _resolve_expected_permission_revision()
+            kind = (request.form.get("kind") or "resume").strip().lower()
+            if kind != "resume":
+                raise ValidationRbacError("Multipart source upload requires kind='resume'.")
+            source_key = (request.form.get("source_key") or "").strip()
+            raw_ret = (request.form.get("retention_until") or "").strip()
+            if raw_ret:
+                try:
+                    retention_until = datetime.fromisoformat(raw_ret)
+                except ValueError as exc:
+                    raise ValidationRbacError("retention_until must be an ISO-8601 timestamp.") from exc
+
+            uploaded = request.files.get("file")
+            if uploaded is None or not (uploaded.filename or "").strip():
+                raise ValidationRbacError("Multipart source upload requires a non-empty 'file' part.")
+            orig_name = uploaded.filename or ""
+            if "\x00" in orig_name:
+                raise ValidationRbacError("Invalid filename.")
+            suffix = Path(orig_name).suffix.lower()
+            if suffix not in ALLOWED_RESUME_EXTENSIONS:
+                raise ValidationRbacError(f"Unsupported file extension {suffix!r}; allowed: .pdf, .docx.")
+            raw_bytes = _read_bounded_upload(uploaded, MAX_UPLOAD_BYTES)
+            if raw_bytes is None:
+                return api_error_response("PAYLOAD_TOO_LARGE", "Uploaded source exceeds 50 MB limit.", 413)
+            if not raw_bytes:
+                raise ValidationRbacError("Uploaded source file must not be empty.")
+            mime_type = _validate_resume_upload(suffix, getattr(uploaded, "mimetype", None), raw_bytes)
+            if not source_key:
+                source_key = f"{kind}-{hashlib.sha256(raw_bytes).hexdigest()[:16]}"
+        else:
+            request.max_content_length = MAX_EXTERNAL_REQUEST_BYTES
+            if request.content_length is not None and request.content_length > MAX_EXTERNAL_REQUEST_BYTES:
+                raise RequestEntityTooLarge()
+            if request.is_json:
+                request.get_data(cache=True)
+                if getattr(request.stream, "is_exhausted", False):
+                    request.stream.read(1)
+            body = _get_json_object()
+            expected_rev = _resolve_expected_permission_revision(body)
+            kind = (_parse_optional_string(body, "kind") or "").strip().lower()
+            if kind not in ALLOWED_SOURCE_KINDS or kind == "resume":
+                raise ValidationRbacError("JSON source registration requires external kind ('github', 'portfolio', 'linkedin', 'other_external').")
+            source_key = (_parse_optional_string(body, "source_key") or "").strip()
+
+            validated_urls: List[str] = []
+            for field in ("origin", "url"):
+                raw_url = _parse_optional_string(body, field)
+                if raw_url is not None:
+                    validated_urls.append(validate_external_origin_url(raw_url, kind=kind))
+
+            raw_ret = _parse_optional_string(body, "retention_until")
+            if raw_ret is not None:
+                raw_ret_clean = raw_ret.strip()
+                if not raw_ret_clean:
+                    raise ValidationRbacError("retention_until must be an ISO-8601 timestamp.")
+                try:
+                    retention_until = datetime.fromisoformat(raw_ret_clean)
+                except ValueError as exc:
+                    raise ValidationRbacError("retention_until must be an ISO-8601 timestamp.") from exc
+
+            if "payload" in body and body["payload"] is not None:
+                payload_obj = body["payload"]
+                if not isinstance(payload_obj, (dict, list)):
+                    raise ValidationRbacError("External source 'payload' must be a JSON object or array.")
+                if isinstance(payload_obj, dict):
+                    for field in ("origin", "url"):
+                        nested_val = _parse_optional_string(payload_obj, field)
+                        if nested_val is not None:
+                            validated_urls.append(validate_external_origin_url(nested_val, kind=kind))
+                raw_bytes = json.dumps(payload_obj, sort_keys=True).encode("utf-8")
+                mime_type = "application/json"
+            elif "text" in body and body["text"] is not None:
+                if not isinstance(body["text"], str):
+                    raise ValidationRbacError("External source 'text' must be a string.")
+                raw_bytes = body["text"].encode("utf-8")
+                mime_type = "text/plain"
+            else:
+                snap = {
+                    k: body[k]
+                    for k in ("origin", "url", "bio", "summary", "repositories", "sections", "text")
+                    if k in body
+                }
+                if not snap:
+                    raise ValidationRbacError("External source registration requires 'payload', 'text', or snapshot content.")
+                raw_bytes = json.dumps(snap, sort_keys=True).encode("utf-8")
+                mime_type = "application/json"
+            external_origin = validated_urls[0] if validated_urls else None
+            if len(raw_bytes) > MAX_EXTERNAL_UPLOAD_BYTES:
+                return api_error_response("PAYLOAD_TOO_LARGE", "External source snapshot exceeds 2 MB limit.", 413)
+
+        with engine.begin() as conn:
+            prelim = verify_and_bind_workspace_context(
+                conn,
+                raw_token=raw_token,
+                method=request.method,
+                provided_csrf=request.headers.get("X-CSRF-Token"),
+                target_workspace_id=ws_id,
+                settings=settings,
+                expected_permission_revision=expected_rev,
+            )
+            job_id, is_restricted = _load_application_job_flags(conn, ws_id, app_id)
+            gate = verify_and_bind_workspace_context(
+                conn,
+                raw_token=raw_token,
+                method=request.method,
+                provided_csrf=request.headers.get("X-CSRF-Token"),
+                target_workspace_id=ws_id,
+                settings=settings,
+                expected_permission_revision=expected_rev,
+                job_id=job_id,
+            )
+            _assert_can_write_job(gate.workspace, gate.job_grant, is_restricted=is_restricted)
+
+            res = register_and_ingest_source(
+                conn,
+                workspace_id=ws_id,
+                application_id=app_id,
+                kind=kind,
+                source_key=source_key,
+                raw_bytes=raw_bytes,
+                mime_type=mime_type,
+                actor_user_id=prelim.session.user_id,
+                settings=settings,
+                external_origin=external_origin,
+                retention_until=retention_until,
+                trace_id=trace_id,
+            )
+            return _json_ok(
+                {
+                    "source_id": str(res.source_id),
+                    "source_version_id": str(res.source_version_id),
+                    "workspace_id": str(res.workspace_id),
+                    "job_id": str(res.job_id),
+                    "application_id": str(res.application_id),
+                    "kind": res.kind,
+                    "source_key": res.source_key,
+                    "version": res.version,
+                    "content_sha256": res.content_sha256,
+                    "processing_state": res.processing_state,
+                    "error_code": res.error_code,
+                    "page_count": res.page_count,
+                    "passage_count": res.passage_count,
+                    "created": res.created,
+                },
+                201 if res.created else 200,
+            )
+    except Exception as exc:
+        return _handle_rbac_or_db_error(exc)
+
+
+@v1_bp.route("/sources/<source_id_raw>", methods=["GET", "DELETE"])
+def source_detail_or_delete(source_id_raw: str) -> Response:
+    try:
+        session, raw_token = _get_session_and_token()
+        ws_id = _resolve_target_workspace_id(session)
+        source_id = _parse_uuid(source_id_raw, "source_id")
+        settings = get_settings()
+        engine = get_auth_engine(settings)
+
+        if request.method == "GET":
+            expected_rev = _resolve_expected_permission_revision()
+            with engine.begin() as conn:
+                payload = get_source_checked(
+                    conn,
+                    raw_token=raw_token,
+                    method=request.method,
+                    provided_csrf=None,
+                    workspace_id=ws_id,
+                    source_id=source_id,
+                    settings=settings,
+                    expected_permission_revision=expected_rev,
+                    cache=_READ_CACHE,
+                )
+                return _json_ok(payload)
+
+        # DELETE: immediately block retrieval, bump permission_revision, return 202 + purge task
+        body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict):
+            raise ValidationRbacError("Request body must be a JSON object when provided.")
+        expected_rev = _resolve_expected_permission_revision(body)
+        idem_key = (
+            (_parse_optional_string(body, "idempotency_key") or "").strip()
+            or (request.headers.get("Idempotency-Key") or "").strip()
+            or (request.headers.get("X-Idempotency-Key") or "").strip()
+        )
+        reason = (_parse_optional_string(body, "reason") or "source_deleted").strip() or "source_deleted"
+        trace_id = getattr(g, "trace_id", None) or f"tr_{uuid.uuid4().hex[:16]}"
+
+        with engine.begin() as conn:
+            prelim = verify_and_bind_workspace_context(
+                conn,
+                raw_token=raw_token,
+                method=request.method,
+                provided_csrf=request.headers.get("X-CSRF-Token"),
+                target_workspace_id=ws_id,
+                settings=settings,
+                expected_permission_revision=expected_rev,
+            )
+            job_id, is_restricted = _load_source_job_flags(conn, ws_id, source_id)
+            gate = verify_and_bind_workspace_context(
+                conn,
+                raw_token=raw_token,
+                method=request.method,
+                provided_csrf=request.headers.get("X-CSRF-Token"),
+                target_workspace_id=ws_id,
+                settings=settings,
+                expected_permission_revision=expected_rev,
+                job_id=job_id,
+            )
+            _assert_can_write_job(gate.workspace, gate.job_grant, is_restricted=is_restricted)
+
+            purge_res = request_source_purge(
+                conn,
+                workspace_id=ws_id,
+                source_id=source_id,
+                actor_user_id=prelim.session.user_id,
+                idempotency_key=idem_key,
+                reason=reason,
+                trace_id=trace_id,
+            )
+            return _json_ok(
+                {
+                    "purge_task_id": str(purge_res.purge_task_id),
+                    "source_id": str(purge_res.source_id),
+                    "workspace_id": str(purge_res.workspace_id),
+                    "job_id": str(purge_res.job_id),
+                    "state": purge_res.state,
+                    "created": purge_res.created,
+                    "status_url": f"/api/v1/source-purge-tasks/{purge_res.purge_task_id}",
+                },
+                202,
+            )
+    except Exception as exc:
+        return _handle_rbac_or_db_error(exc)
+
+
+@v1_bp.route("/sources/<source_id_raw>/versions/<int:version>/passages", methods=["GET"])
+def get_source_version_passages(source_id_raw: str, version: int) -> Response:
+    try:
+        session, raw_token = _get_session_and_token()
+        ws_id = _resolve_target_workspace_id(session)
+        source_id = _parse_uuid(source_id_raw, "source_id")
+        if version < 1:
+            raise ValidationRbacError("version must be >= 1.")
+        expected_rev = _resolve_expected_permission_revision()
+        h_start = _parse_optional_int(request.args.get("highlight_start"), "highlight_start", min_val=0)
+        h_end = _parse_optional_int(request.args.get("highlight_end"), "highlight_end", min_val=1)
+
+        settings = get_settings()
+        engine = get_auth_engine(settings)
+        with engine.begin() as conn:
+            payload = get_source_passages_checked(
+                conn,
+                raw_token=raw_token,
+                method=request.method,
+                provided_csrf=None,
+                workspace_id=ws_id,
+                source_id=source_id,
+                version=version,
+                settings=settings,
+                expected_permission_revision=expected_rev,
+                highlight_start=h_start,
+                highlight_end=h_end,
+                cache=_READ_CACHE,
+            )
+            return _json_ok(payload)
+    except Exception as exc:
+        return _handle_rbac_or_db_error(exc)
+
+
+@v1_bp.route("/sources/<source_id_raw>/versions/<int:version>/reindex", methods=["POST"])
+def reindex_source_version_route(source_id_raw: str, version: int) -> Response:
+    try:
+        session, raw_token = _get_session_and_token()
+        ws_id = _resolve_target_workspace_id(session)
+        source_id = _parse_uuid(source_id_raw, "source_id")
+        if version < 1:
+            raise ValidationRbacError("version must be >= 1.")
+        body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict):
+            raise ValidationRbacError("Request body must be a JSON object.")
+        expected_rev = _resolve_expected_permission_revision(body)
+        force = _parse_optional_json_bool(body, "force", default=False)
+        trace_id = getattr(g, "trace_id", None) or f"tr_{uuid.uuid4().hex[:16]}"
+
+        settings = get_settings()
+        engine = get_auth_engine(settings)
+        with engine.begin() as conn:
+            prelim = verify_and_bind_workspace_context(
+                conn,
+                raw_token=raw_token,
+                method=request.method,
+                provided_csrf=request.headers.get("X-CSRF-Token"),
+                target_workspace_id=ws_id,
+                settings=settings,
+                expected_permission_revision=expected_rev,
+            )
+            job_id, is_restricted = _load_source_job_flags(conn, ws_id, source_id)
+            gate = verify_and_bind_workspace_context(
+                conn,
+                raw_token=raw_token,
+                method=request.method,
+                provided_csrf=request.headers.get("X-CSRF-Token"),
+                target_workspace_id=ws_id,
+                settings=settings,
+                expected_permission_revision=expected_rev,
+                job_id=job_id,
+            )
+            _assert_can_write_job(gate.workspace, gate.job_grant, is_restricted=is_restricted)
+
+            res = reindex_source_version(
+                conn,
+                workspace_id=ws_id,
+                source_id=source_id,
+                version=version,
+                actor_user_id=prelim.session.user_id,
+                force=force,
+                trace_id=trace_id,
+            )
+            return _json_ok(
+                {
+                    "source_id": str(res.source_id),
+                    "source_version_id": str(res.source_version_id),
+                    "version": res.version,
+                    "chunking_version": res.chunking_version,
+                    "processing_state": res.processing_state,
+                    "passage_count": res.passage_count,
+                    "reindexed": res.reindexed,
+                }
+            )
+    except Exception as exc:
+        return _handle_rbac_or_db_error(exc)
+
+
+@v1_bp.route("/source-purge-tasks/<task_id_raw>", methods=["GET"])
+def get_source_purge_task_status(task_id_raw: str) -> Response:
+    try:
+        session, raw_token = _get_session_and_token()
+        ws_id = _resolve_target_workspace_id(session)
+        task_id = _parse_uuid(task_id_raw, "purge_task_id")
+        expected_rev = _resolve_expected_permission_revision()
+
+        settings = get_settings()
+        engine = get_auth_engine(settings)
+        with engine.begin() as conn:
+            verify_and_bind_workspace_context(
+                conn,
+                raw_token=raw_token,
+                method=request.method,
+                provided_csrf=None,
+                target_workspace_id=ws_id,
+                settings=settings,
+                expected_permission_revision=expected_rev,
+            )
+            row = conn.execute(
+                text(
+                    "SELECT id, job_id, source_id, state, attempts, max_attempts, "
+                    "       purged_objects_count, purged_passages_count, purged_versions_count, "
+                    "       last_error_code, trace_id, created_at, completed_at "
+                    "FROM public.source_purge_tasks "
+                    "WHERE workspace_id = :ws_id AND id = :t_id"
+                ),
+                {"ws_id": ws_id, "t_id": task_id},
+            ).one_or_none()
+            if row is None:
+                raise ResourceNotFoundError("Source purge task not found.")
+
+            verify_and_bind_workspace_context(
+                conn,
+                raw_token=raw_token,
+                method=request.method,
+                provided_csrf=None,
+                target_workspace_id=ws_id,
+                settings=settings,
+                expected_permission_revision=expected_rev,
+                job_id=row[1],
+            )
+            return _json_ok(
+                {
+                    "purge_task_id": str(row[0]),
+                    "job_id": str(row[1]),
+                    "source_id": str(row[2]),
+                    "state": str(row[3]),
+                    "attempts": int(row[4]),
+                    "max_attempts": int(row[5]),
+                    "purged_objects_count": int(row[6]),
+                    "purged_passages_count": int(row[7]),
+                    "purged_versions_count": int(row[8]),
+                    "last_error_code": row[9],
+                    "trace_id": str(row[10]),
+                    "created_at": row[11].isoformat(),
+                    "completed_at": row[12].isoformat() if row[12] else None,
+                }
+            )
     except Exception as exc:
         return _handle_rbac_or_db_error(exc)
