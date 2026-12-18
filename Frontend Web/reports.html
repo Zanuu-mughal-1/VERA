@@ -2,17 +2,43 @@
   header .c-fNAcNf .c-kvnprx-igkKIl-variant-textFaded { color: #39423d; }
   header .c-fNAcNf .c-kvnprx-igkKIl-variant-textFaded:hover { color: #000; }
   .reports-hero.c-cSpyMI {
-    background: #f6f6f3;
-    color: #141615;
+    background:#fff; color:#101413; height:auto; display:grid;
+    grid-template-columns:  .93fr 1.07fr; gap:6%; align-items:center;
+    width:min(88%,1280px); margin:0 auto; padding:clamp(64px,6vw,112px) 0 clamp(90px,8vw,140px);
+    overflow:visible;
   }
-  .reports-hero .c-gNCczi { color: #505451; }
-  .reports-hero .c-cSCBr { color: #39423d; }
-  .reports-hero .c-gGOXUZ img {
-    border-radius: 12px;
-    box-shadow: 0 0 0 1px rgba(18, 24, 21, .1), 0 12px 36px rgba(18, 24, 21, .07);
+  .reports-hero .c-gAMgcL {align-items:flex-start; text-align:left; max-width:none; min-width:0}
+  .reports-hero .c-cSCBr {color:#006046; display:flex; align-items:center; gap:10px; font-weight:500}
+  .reports-hero .c-jrRQXv {font-size:clamp(44px,4.55vw,68px); line-height:1.06; letter-spacing:-.062em; font-weight:500}
+  .reports-hero .c-gNCczi {color:#505451; max-width:455px; font-size:clamp(16px,1.25vw,18px)}
+  .reports-hero .c-gvdTwf {margin-top:6px; max-width:100%}
+  .reports-hero .c-kvnprx-dwOuYS-variant-outline:hover {background:#f4f5f5}
+  .report-example {min-width:0; padding:clamp(22px,2.5vw,36px); border:1px solid #dce1df; border-radius:18px; box-shadow:0 18px 50px -22px #122d2526}
+  .report-heading,.report-example figcaption {display:flex; align-items:center; gap:9px}
+  .report-heading strong {font-size:clamp(18px,1.6vw,24px); font-weight:500; letter-spacing:-.035em}
+  .report-example span {margin-left:auto; font-size:13px; color:#59615f}
+  .report-example fieldset {margin:22px 0 0; padding:0; border:0; min-width:0; display:flex; flex-wrap:wrap; gap:4px}
+  .report-example input,.report-example legend {position:absolute; width:1px; height:1px; clip-path:inset(50%)}
+  .report-example label {padding:9px 14px; cursor:pointer; border-radius:7px; font-size:14px; color:#464c4a}
+  .report-example label:hover {background:#f3f5f4}
+  .report-example input:checked + label {background:#e2f4ec; color:#005b40; font-weight:500}
+  .report-example input:focus-visible + label {outline:2px solid #007654}
+  .report-example figure {display:none; width:100%; margin:20px 0 0; border-top:1px solid #e6e9e8; padding-top:20px}
+  #team-0:checked ~ .trend-0,#team-1:checked ~ .trend-1,#team-2:checked ~ .trend-2 {display:block}
+  .report-example figcaption {align-items:baseline; color:#505451; font-size:15px}
+  .report-example figcaption strong {font-size:38px; font-weight:500; color:#101413; letter-spacing:-.05em; line-height:1.1}
+  .report-example svg {display:block; width:100%; margin-top:14px; font-size:15px; fill:#59615f}
+  @media(max-width:920px) {
+    .reports-hero.c-cSpyMI {grid-template-columns:100%; width:min(90%,600px); gap:44px; padding:52px 0 72px}
+    .reports-hero .c-gAMgcL {text-align:center; align-items:center}
+    .reports-hero .c-jrRQXv {font-size:clamp(36px,7.6vw,54px)}
   }
-  .reports-hero .c-kvnprx-dwOuYS-variant-outline:hover {
-    background: #e9eae6;
+  @media(max-width:540px) {
+    .report-example {padding:18px 14px}
+    .report-example label {font-size:13px; padding:9px 8px}
+    .report-example span {font-size:11px}
+    .report-example svg {font-size:19px}
+    .reports-hero .c-iCaoQL.c-iCaoQL {font-size:14px; padding:0 12px}
   }
 </style>
 </head>
@@ -23,11 +49,48 @@
 <div class="c-jxfmNg"></div>
 <div class="c-fNAcNf"><a as="a" class="c-kvnprx c-kvnprx-igkKIl-variant-textFaded c-kvnprx-cjNfnJ-size-medium" href="sign-in.html" rel="noopener noreferrer">Sign in</a><a class="c-kvnprx c-kvnprx-igkKIl-variant-textFaded c-kvnprx-cjNfnJ-size-medium" href="demo.html" id="header-book-demo">Book a demo</a><a as="a" class="c-kvnprx c-kvnprx-czANKs-variant-black c-kvnprx-cjNfnJ-size-medium c-kNUCwk" href="sign-up.html" id="ai-notes-try-for-free" rel="noopener noreferrer">Start for free</a></div></div></header></div></div></div>
 <section class="c-cSpyMI reports-hero">
-<div class="c-gAMgcL" data-reveal="" style=""><p class="c-eyHtgU c-cSCBr">Vera AI Reports</p>
-<h1 class="c-jrRQXv">The most powerful reporting<br/> in recruiting.</h1>
-<p class="c-gNCczi">Ask questions about your hiring conversations, spot trends, and build custom reports<br/> to understand and improve your hiring process.</p>
+<div class="c-gAMgcL" data-reveal="" style=""><p class="c-eyHtgU c-cSCBr"><svg width="21" height="20" viewBox="0 0 21 20" aria-hidden="true"><path d="M3 18V11M10 18V3M17 18V7" stroke="currentColor" stroke-width="4"/></svg>VERA Reports</p>
+<h1 class="c-jrRQXv">The most powerful reporting in recruiting.</h1>
+<p class="c-gNCczi">Ask questions about your hiring conversations, spot trends, and build custom reports to understand and improve your hiring process.</p>
 <div class="c-gvdTwf"><a class="c-kvnprx c-kvnprx-czANKs-variant-black c-kvnprx-enzzzC-size-large c-iCaoQL" href="demo.html">Book a demo</a><a as="a" class="c-kvnprx c-kvnprx-dwOuYS-variant-outline c-kvnprx-enzzzC-size-large c-iCaoQL" href="sign-up.html" rel="noopener noreferrer">Start for free</a></div></div>
-<div class="c-gGOXUZ" data-reveal="" style=""><img alt="A Vera AI report with an AI agent analyzing Product Manager interview topics" data-nimg="1" decoding="async" height="922" src="media/56cf977e955c9e.webp" style="color:transparent" width="1628"/></div></section>
+<div class="report-example">
+  <div class="report-heading"><strong>Interview volume</strong><span>Sample report</span></div>
+  <fieldset><legend>Choose a team</legend>
+  <input type="radio" id="team-0" name="report-team" checked><label for="team-0">Product</label>
+  <input type="radio" id="team-1" name="report-team" ><label for="team-1">Engineering</label>
+  <input type="radio" id="team-2" name="report-team" ><label for="team-2">Design</label>
+  <figure class="trend-0">
+    <figcaption><strong>246</strong> interviews <span>Jan – Jun</span></figcaption>
+    <svg viewBox="0 0 520 220" role="img" aria-label="Product interviews from January to June: 24, 36, 31, 48, 45, 62">
+      <text x="0" y="29">80</text><path d="M36 24H504" stroke="#e6e9e8"/><text x="0" y="69">60</text><path d="M36 64H504" stroke="#e6e9e8"/><text x="0" y="109">40</text><path d="M36 104H504" stroke="#e6e9e8"/><text x="0" y="149">20</text><path d="M36 144H504" stroke="#e6e9e8"/><text x="0" y="189">0</text><path d="M36 184H504" stroke="#e6e9e8"/>
+      <polygon points="36,184 36,136 126,112 216,122 306,88 396,94 486,60 486,184" fill="#00815e" opacity=".055"/>
+      <polyline points="36,136 126,112 216,122 306,88 396,94 486,60" stroke="#007654" fill="none" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="36" cy="136" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="36" y="211" text-anchor="middle">Jan</text><circle cx="126" cy="112" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="126" y="211" text-anchor="middle">Feb</text><circle cx="216" cy="122" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="216" y="211" text-anchor="middle">Mar</text><circle cx="306" cy="88" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="306" y="211" text-anchor="middle">Apr</text><circle cx="396" cy="94" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="396" y="211" text-anchor="middle">May</text><circle cx="486" cy="60" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="486" y="211" text-anchor="middle">Jun</text>
+      <text x="486" y="43" text-anchor="middle" style="fill:#006046;font-weight:600">62</text>
+    </svg>
+  </figure>
+  <figure class="trend-1">
+    <figcaption><strong>330</strong> interviews <span>Jan – Jun</span></figcaption>
+    <svg viewBox="0 0 520 220" role="img" aria-label="Engineering interviews from January to June: 45, 52, 40, 56, 71, 66">
+      <text x="0" y="29">80</text><path d="M36 24H504" stroke="#e6e9e8"/><text x="0" y="69">60</text><path d="M36 64H504" stroke="#e6e9e8"/><text x="0" y="109">40</text><path d="M36 104H504" stroke="#e6e9e8"/><text x="0" y="149">20</text><path d="M36 144H504" stroke="#e6e9e8"/><text x="0" y="189">0</text><path d="M36 184H504" stroke="#e6e9e8"/>
+      <polygon points="36,184 36,94 126,80 216,104 306,72 396,42 486,52 486,184" fill="#00815e" opacity=".055"/>
+      <polyline points="36,94 126,80 216,104 306,72 396,42 486,52" stroke="#007654" fill="none" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="36" cy="94" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="36" y="211" text-anchor="middle">Jan</text><circle cx="126" cy="80" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="126" y="211" text-anchor="middle">Feb</text><circle cx="216" cy="104" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="216" y="211" text-anchor="middle">Mar</text><circle cx="306" cy="72" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="306" y="211" text-anchor="middle">Apr</text><circle cx="396" cy="42" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="396" y="211" text-anchor="middle">May</text><circle cx="486" cy="52" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="486" y="211" text-anchor="middle">Jun</text>
+      <text x="486" y="35" text-anchor="middle" style="fill:#006046;font-weight:600">66</text>
+    </svg>
+  </figure>
+  <figure class="trend-2">
+    <figcaption><strong>154</strong> interviews <span>Jan – Jun</span></figcaption>
+    <svg viewBox="0 0 520 220" role="img" aria-label="Design interviews from January to June: 14, 23, 19, 33, 28, 37">
+      <text x="0" y="29">80</text><path d="M36 24H504" stroke="#e6e9e8"/><text x="0" y="69">60</text><path d="M36 64H504" stroke="#e6e9e8"/><text x="0" y="109">40</text><path d="M36 104H504" stroke="#e6e9e8"/><text x="0" y="149">20</text><path d="M36 144H504" stroke="#e6e9e8"/><text x="0" y="189">0</text><path d="M36 184H504" stroke="#e6e9e8"/>
+      <polygon points="36,184 36,156 126,138 216,146 306,118 396,128 486,110 486,184" fill="#00815e" opacity=".055"/>
+      <polyline points="36,156 126,138 216,146 306,118 396,128 486,110" stroke="#007654" fill="none" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="36" cy="156" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="36" y="211" text-anchor="middle">Jan</text><circle cx="126" cy="138" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="126" y="211" text-anchor="middle">Feb</text><circle cx="216" cy="146" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="216" y="211" text-anchor="middle">Mar</text><circle cx="306" cy="118" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="306" y="211" text-anchor="middle">Apr</text><circle cx="396" cy="128" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="396" y="211" text-anchor="middle">May</text><circle cx="486" cy="110" r="5" stroke="#007654" stroke-width="3" fill="white"/><text x="486" y="211" text-anchor="middle">Jun</text>
+      <text x="486" y="93" text-anchor="middle" style="fill:#006046;font-weight:600">37</text>
+    </svg>
+  </figure>
+  </fieldset>
+</div></section>
 <section aria-labelledby="reports-analyst-agent-title" class="c-cZBeAv"><div class="c-eUzYSz c-bPXXue"><div class="c-diEXIR"><span class="c-ieNCVA">New in Reports</span><div class="c-bKSGtJ"><h2 id="reports-analyst-agent-title">Introducing the Analyst Agent. <span>Ask your hiring data anything.</span></h2>
 <p>From outbound response rates and sourcing pipeline to interview intelligence, Reports has the answers.</p></div></div>
 <div class="c-eEbwZq"><a as="a" class="c-kvnprx c-kvnprx-deEXrD-variant-lightCta c-kvnprx-cjNfnJ-size-medium c-iBZsam" href="reports.html" rel="noopener noreferrer">Ask your first question</a><p>Type your question and get a shareable report, refreshed and up-to-date whenever you need it.</p></div>
