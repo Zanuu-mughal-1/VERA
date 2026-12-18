@@ -1,0 +1,68 @@
+<svg width="1288" height="1114" viewBox="0 0 1288 1114" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g style="mix-blend-mode:plus-lighter">
+<mask id="mask0_10783_44555" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="19" y="21" width="1288" height="1114">
+<g clip-path="url(#clip0_10783_44555)">
+<line x1="19.5" y1="21" x2="19.5" y2="1135" stroke="white"/>
+<line x1="75.5" y1="21" x2="75.5" y2="1135" stroke="white"/>
+<line x1="131.5" y1="21" x2="131.5" y2="1135" stroke="white"/>
+<line x1="187.5" y1="21" x2="187.5" y2="1135" stroke="white"/>
+<line x1="243.5" y1="21" x2="243.5" y2="1135" stroke="white"/>
+<line x1="299.5" y1="21" x2="299.5" y2="1135" stroke="white"/>
+<line x1="355.5" y1="21" x2="355.5" y2="1135" stroke="white"/>
+<line x1="411.5" y1="21" x2="411.5" y2="1135" stroke="white"/>
+<line x1="467.5" y1="21" x2="467.5" y2="1135" stroke="white"/>
+<line x1="523.5" y1="21" x2="523.5" y2="1135" stroke="white"/>
+<line x1="579.5" y1="21" x2="579.5" y2="1135" stroke="white"/>
+<line x1="635.5" y1="21" x2="635.5" y2="1135" stroke="white"/>
+<line x1="691.5" y1="21" x2="691.5" y2="1135" stroke="white"/>
+<line x1="747.5" y1="21" x2="747.5" y2="1135" stroke="white"/>
+<line x1="803.5" y1="21" x2="803.5" y2="1135" stroke="white"/>
+<line x1="859.5" y1="21" x2="859.5" y2="1135" stroke="white"/>
+<line x1="915.5" y1="21" x2="915.5" y2="1135" stroke="white"/>
+<line x1="971.502" y1="21" x2="971.502" y2="1135" stroke="white"/>
+<line x1="1027.5" y1="21" x2="1027.5" y2="1135" stroke="white"/>
+<line x1="1083.5" y1="21" x2="1083.5" y2="1135" stroke="white"/>
+<line x1="1139.5" y1="21" x2="1139.5" y2="1135" stroke="white"/>
+<line x1="1195.5" y1="21" x2="1195.5" y2="1135" stroke="white"/>
+<line x1="1251.5" y1="21" x2="1251.5" y2="1135" stroke="white"/>
+<line x1="19" y1="76.5" x2="1307" y2="76.5" stroke="white"/>
+<line x1="19" y1="132.5" x2="1307" y2="132.5" stroke="white"/>
+<line x1="19" y1="188.5" x2="1307" y2="188.5" stroke="white"/>
+<line x1="19" y1="244.5" x2="1307" y2="244.5" stroke="white"/>
+<line x1="19" y1="300.5" x2="1307" y2="300.5" stroke="white"/>
+<line x1="19" y1="356.5" x2="1307" y2="356.5" stroke="white"/>
+<line x1="19" y1="412.5" x2="1307" y2="412.5" stroke="white"/>
+<line x1="19" y1="468.5" x2="1307" y2="468.5" stroke="white"/>
+<line x1="19" y1="524.5" x2="1307" y2="524.5" stroke="white"/>
+<line x1="19" y1="580.5" x2="1307" y2="580.5" stroke="white"/>
+<line x1="19" y1="636.5" x2="1307" y2="636.5" stroke="white"/>
+<line x1="19" y1="692.5" x2="1307" y2="692.5" stroke="white"/>
+<line x1="19" y1="748.5" x2="1307" y2="748.5" stroke="white"/>
+<line x1="19" y1="804.5" x2="1307" y2="804.5" stroke="white"/>
+<line x1="19" y1="860.5" x2="1307" y2="860.5" stroke="white"/>
+<line x1="19" y1="916.5" x2="1307" y2="916.5" stroke="white"/>
+<line x1="19" y1="972.5" x2="1307" y2="972.5" stroke="white"/>
+<line x1="19" y1="1028.5" x2="1307" y2="1028.5" stroke="white"/>
+<line x1="19" y1="1084.5" x2="1307" y2="1084.5" stroke="white"/>
+</g>
+</mask>
+<g mask="url(#mask0_10783_44555)">
+<mask id="mask1_10783_44555" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="0" y="0" width="1288" height="1114">
+<rect width="1288" height="1114" rx="0.01" fill="url(#paint0_radial_10783_44555)"/>
+</mask>
+<g mask="url(#mask1_10783_44555)">
+<rect width="1288" height="1114" fill="white" fill-opacity="0.04"/>
+</g>
+</g>
+</g>
+<defs>
+<radialGradient id="paint0_radial_10783_44555" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(644 557) rotate(90) scale(557 644)">
+<stop stop-color="white"/>
+<stop offset="0.712898" stop-color="#808080"/>
+<stop offset="1"/>
+</radialGradient>
+<clipPath id="clip0_10783_44555">
+<rect width="1288" height="1114" fill="white" transform="translate(19 21)"/>
+</clipPath>
+</defs>
+</svg>
