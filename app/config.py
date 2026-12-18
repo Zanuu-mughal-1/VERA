@@ -93,6 +93,10 @@ class Settings:
     rate_limit_hmac_key: str = field(
         default_factory=lambda: _env("RATE_LIMIT_HMAC_KEY")
     )
+    # Optional B03 restricted source storage directory (outside public frontend/).
+    source_storage_root: str = field(
+        default_factory=lambda: _env("VERA_SOURCE_STORAGE_ROOT")
+    )
 
     def db_configured(self) -> bool:
         return bool(self.database_url)

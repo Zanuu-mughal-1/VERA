@@ -43,6 +43,7 @@ for _key in (
     "RATE_LIMIT_HMAC_KEY",
     "TRUSTED_PROXY_COUNT",
     "TRUSTED_PROXY_CIDRS",
+    "VERA_SOURCE_STORAGE_ROOT",
 ):
     os.environ[_key] = ""
 
