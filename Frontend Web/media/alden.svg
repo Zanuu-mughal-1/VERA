@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" role="img" aria-label="Alden by VERA">
+<defs>
+ <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#527262"/></pattern>
+ <g id="arc" fill="none" stroke="#bfff69"><ellipse rx="290" ry="112"/><ellipse rx="311" ry="126"/><ellipse rx="332" ry="140"/></g>
+</defs>
+<path fill="#102b25" d="M0 0h800v420H0z"/><path fill="url(#dots)" d="M0 0h800v420H0z"/>
+<g opacity=".48" transform="translate(400 210) rotate(-21)"><use href="#arc"/><circle cx="311" r="6" fill="#c5ff62"/><circle cx="-290" r="6" fill="#c5ff62"/></g>
+<path fill="#c5ff62" d="M212 237l40-81h23l-39 81zm38 0 28-56 28 56z"/>
+<text x="319" y="236" font-family="Arial,sans-serif" font-weight="bold" font-size="109" letter-spacing="-6" fill="white">Alden</text>
+<text x="395" y="278" font-family="Arial,sans-serif" font-size="21" letter-spacing="4" fill="#c5ff62" text-anchor="middle">BY VERA</text></svg>

@@ -1,0 +1,51 @@
+/* VERA account screens */
+:root { --paper:#fff; --ink:#101d1a; --green:#11543f; --rule:#e6ebe8 }
+body { min-height:100vh; min-height:100svh; display:flex; flex-direction:column }
+header,footer { background:white }
+.bar { border:0; min-height:86px }
+nav summary:after { content:''; display:inline-block; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-3px) rotate(45deg); margin-left:9px }
+nav details[open] summary:after { transform:rotate(225deg) }
+.bar .btn { background:white; border:1px solid #ccd6d0; color:var(--ink); padding:11px 20px }
+.bar .btn:hover { background:#eff8f1; border-color:#8fb6a3 }
+main.auth { flex:1; display:grid; place-items:center; position:relative; isolation:isolate; overflow:hidden; padding:44px 0 60px; min-height:0 }
+.contours { position:absolute; width:min(31vw,630px); height:92%; left:0; top:4%; z-index:-1; pointer-events:none; color:#76bc99 }
+.contours.right { left:auto; right:0; transform:rotate(180deg) }
+.identity { width:min(410px,88vw); text-align:center }
+.identity h1 { font-size:clamp(34px,4vw,46px); margin:0 0 12px; line-height:1.13; letter-spacing:-.052em }
+.identity p { font-size:16px; line-height:1.5; color:#606b67; margin:0; overflow-wrap:anywhere }
+#account { margin:32px 0 0; text-align:left }
+#account label { display:block; font-size:14px; font-weight:500; margin:18px 0 8px }
+.control { display:flex; align-items:center; border:1px solid #cdd6d1; border-radius:12px; padding:0 16px; gap:12px; transition:border-color .18s,box-shadow .18s; background:white }
+.control:focus-within { border-color:#238260; box-shadow:0 0 0 4px #26845a16 }
+.control:has([aria-invalid=true]) { border-color:#ae362b }
+.control svg { color:#74817b; flex:none }
+.control input { width:100%; min-height:52px; padding:0; outline:none; font-size:16px }
+.control input::placeholder { color:#78847e }
+.error:not(:empty) { display:block; margin-top:6px; font-size:14px; color:#a32e26 }
+.primary { width:100%; display:flex; gap:12px; align-items:center; justify-content:center; min-height:54px; font-weight:500; font-size:16px; margin:22px 0 0; border-radius:12px; background:var(--green); color:white }
+.primary:hover { background:#093f30; color:white }
+.primary svg { transition:transform .18s }
+.primary:hover svg { transform:translateX(3px) }
+.identity .switch { font-size:15px; margin-top:24px }
+.identity a,#edit { color:var(--green); font-weight:500 }
+.identity a:hover,#edit:hover { text-decoration:underline; text-underline-offset:4px }
+.identity .guest { display:inline-flex; gap:9px; align-items:center; justify-content:center; padding:10px 15px; color:#36483f; font-size:15px }
+.identity .hint { font-size:13px; margin-top:12px; text-align:center }
+.separator { display:flex; align-items:center; gap:16px; color:#6c7772; font-size:14px; margin:22px 0 5px }
+.separator:before,.separator:after { content:''; flex:1; height:1px; background:var(--rule) }
+.sample { padding:16px; background:#f0f8f2; border-radius:12px; color:var(--green); display:flex; align-items:center; justify-content:space-between; font-size:14px }
+#sample,#code { font:20px Mono,monospace; letter-spacing:.16em }
+#edit { display:block; margin:18px auto 0; font-size:14px }
+footer .bar { min-height:76px; color:#616e68; font-size:13px; border:0 }
+footer .bar>span { margin-right:auto }
+@media(max-width:960px){.contours{width:24vw}.bar{min-height:70px}}
+@media(max-width:740px){
+ .contours{display:none}
+ main.auth { padding:40px 0 }
+ .bar .btn { padding:10px 13px; font-size:14px }
+ footer .bar { padding:18px 0; justify-content:center; gap:16px }
+ footer .bar>span { display:none }
+ .identity p { font-size:15px }
+ #account { margin-top:26px }
+}
+@media(prefers-reduced-motion:reduce){.primary:hover svg{transform:none}}

@@ -1,0 +1,85 @@
+.work:has(.sessions){font-family:"Segoe UI",Arial,sans-serif;color:#18191a;--green:#087655;--line:#e8e9e9}
+.work:has(.sessions) header{height:57px;font-size:15px}
+.work:has(.sessions) main{padding:0 clamp(18px,3vw,44px) 70px}
+.sessions{font-size:15px}
+.sessions h1{font-size:29px;letter-spacing:-.036em;overflow-wrap:anywhere}
+.sessions h2{font-size:18px;letter-spacing:-.02em;line-height:1.35}
+.sessions .btn{font:600 14px "Segoe UI",sans-serif;min-height:39px;padding:8px 14px;border-radius:10px}
+.sessions .primary{background:#18191b;color:white;border-color:#18191b}
+.sessions .primary:hover{background:#104c39}
+.sessions small{font-size:13px;color:#676f70}
+.sbar,.sessionRow,.sfoot,.sampleCall,.sfilters,.jump,.liveBox .actions{display:flex;gap:12px;align-items:center}
+.sbar{justify-content:space-between;flex-wrap:wrap;margin:23px 0}
+.sback{display:inline-block;margin-top:22px;font-size:14px;color:#63726b}
+.sback+.sbar{margin-top:12px}
+.sessionMetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:15px;overflow:hidden;margin-bottom:24px}
+.sessionMetrics a{border-right:1px solid var(--line);padding:20px 24px;color:#616669;font-size:14px}
+.sessionMetrics a:last-child{border:none}
+.sessionMetrics a:hover,.sessionRow:hover,.sampleCall:hover{background:#f5fbf8}
+.sessionMetrics strong{display:block;color:#171b19;font-size:33px;letter-spacing:-.04em;font-weight:600;margin-top:4px}
+.sessionMetrics a:first-child strong{color:var(--green)}
+.sgrid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(320px,1fr);gap:22px;align-items:start}
+.sgrid>div,.grow{min-width:0}
+.sp,.sampleCall{border:1px solid var(--line);border-radius:14px;background:white;margin-bottom:20px;overflow:hidden;min-width:0}
+.sp .sbar{padding:17px 20px;border-bottom:1px solid var(--line);margin:0;gap:6px}
+.sbody,.sfoot,.excerpt,.qList,.sessions dl{padding:19px 21px;margin:0;overflow-wrap:anywhere}
+.sbody{white-space:pre-wrap;line-height:1.6}
+.sbody:empty{display:none}
+.sfoot{flex-wrap:wrap;border-top:1px solid var(--line)}
+.sessionRow{padding:17px 18px;border-bottom:1px solid #edf0ee;gap:13px}
+.sessionRow:last-child{border:0}
+.sessionRow time{width:62px;flex:none;font-size:14px}
+.sessionRow time b,.sessionRow strong,.sampleCall strong{font-weight:600}
+.sessionRow .grow{flex:1;overflow-wrap:anywhere}
+.sessionRow .rolecol{width:24%;font-size:14px;color:#61696a;overflow-wrap:anywhere}
+.sessionRow>svg{color:#89908d}
+.sp .sessionRow:only-child .rolecol,.sgrid>div:nth-child(2) .rolecol{display:none}
+.status{display:inline-flex;align-items:center;gap:7px;font-size:12px;padding:4px 10px;color:#505960;border-radius:8px;background:#f4f5f6;font-weight:500}
+.status[data-state=Invited]{background:#eaf1ff;color:#2d61a6}
+.status[data-state=Scheduled]{background:#f1ecff;color:#684eaa}
+.status[data-state=Completed],.status[data-state=Live]{background:#e6f8ef;color:#08714c}
+.status[data-state=Live]:before{content:'';width:6px;height:6px;background:#06ad70;border-radius:50%}
+.nextSession,.liveBox{position:relative;isolation:isolate;overflow:hidden;color:white;border-radius:16px;background:radial-gradient(ellipse at 75% 25%,#165646,transparent 70%),#0b261e;padding:25px;margin-bottom:20px}
+.nextSession:before,.liveBox:before{content:'';position:absolute;inset:0;z-index:-1;opacity:.6;background:radial-gradient(#9df4cb66 1px,transparent 1px) 0 0/14px 14px;mask-image:linear-gradient(95deg,transparent 38%,black)}
+.nextSession h2,.liveBox h2{margin:24px 0 3px;font-size:25px;overflow-wrap:anywhere}
+.nextSession p,.nextSession small,.liveBox small{color:#d4ebe1}
+.nextSession small{margin:8px 0 22px}
+.nextSession>.flex,.liveBox .sbar{color:#a7f3ce;font-size:14px}
+.nextSession>a.flex{display:inline-flex;margin-left:18px;color:white}
+.nextSession .btn,.liveBox .btn{color:#0d3528;border:none}
+.liveBox .sbar{margin:0 0 38px}
+.liveBox time{font-variant-numeric:tabular-nums;color:white}
+.liveBox h2{font-size:24px;margin:12px 0 34px}
+.sampleCall{padding:17px 20px;flex-wrap:wrap}
+.sampleCall svg:last-child{margin-left:auto}
+.sfilters{margin-bottom:20px;flex-wrap:wrap}
+.sfilters input{width:min(380px,100%)}
+.sessions dl{display:grid;grid-template-columns:auto 1fr;gap:16px}
+.sessions dt{color:var(--sub)}
+.sessions dd{margin:0;text-align:right;font-weight:500}
+.sessions label{display:grid;gap:7px;font-weight:500;font-size:14px;margin-bottom:18px}
+.sessions textarea{line-height:1.55;resize:vertical}
+.sessions textarea[name=transcript]{min-height:340px}
+.sessions textarea[name=questions],.sessions textarea[name=notes]{min-height:200px}
+.sessions .booking{padding:0}
+.booking .sgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.booking .sbody small{margin:14px 0}
+.booking>.actions{margin:0}
+.booking .pair{gap:12px}
+.booking .pair label{min-width:0}
+.qList{list-style:none;counter-reset:question;padding-block:4px}
+.qList li{counter-increment:question;display:flex;gap:14px;align-items:baseline;border-bottom:1px solid var(--line);padding:17px 0}
+.qList li:last-child{border:0}
+.qList li:before{content:counter(question,decimal-leading-zero);font:12px monospace;color:var(--green);background:#edf9f2;padding:5px;border-radius:6px}
+.jump,.excerpt{width:100%;text-align:left;align-items:flex-start;border-top:1px solid var(--line);border-radius:0;padding:14px 19px;font-size:14px;overflow-wrap:anywhere}
+.jump.on,.jump:hover{background:#effaf5;color:var(--green)}
+.excerpt p{white-space:pre-wrap;margin-top:6px}
+.sessionPlayer{display:grid;place-items:center;color:#b1f6d3;background:radial-gradient(ellipse at top,#164c3d,#081d17);border-radius:12px;aspect-ratio:16/9;margin-bottom:16px;align-content:center;gap:12px}
+.sessionPlayer video{width:100%;max-height:400px}
+.sessionPlayer~label{margin-top:15px}
+@media(max-width:1250px){.sgrid{grid-template-columns:minmax(0,1.45fr) minmax(298px,1fr);gap:14px}.sessionRow .rolecol{display:none}.sessionRow{padding:15px 12px;gap:9px}.sgrid>div:nth-child(2) .sessionRow .avatar{display:none}.sgrid .sfoot{gap:7px}}
+@media(max-width:1050px){.sgrid,.booking .sgrid{grid-template-columns:100%;gap:0}.sessions .rtabs{flex-wrap:wrap;gap:0 18px}.sessions .rtabs a{padding:11px 0}.sessionMetrics a{padding:15px}.sessions .sgrid>div+div{margin-top:12px}}
+@media(max-width:680px){.sessionMetrics{grid-template-columns:1fr 1fr}.sessionMetrics a{border-bottom:1px solid var(--line)}.sessionMetrics strong{font-size:27px}.sessions h1{font-size:24px}.sessions .btn{font-size:13px;padding:7px 10px}.sessionRow .avatar,.sessionRow>svg{display:none}.sessionRow time{width:47px}.sessionRow time small{font-size:11px}.sessions .sbar{margin:18px 0}.sp .sbar{padding:14px;margin:0}.sessions .rtabs{gap:0 14px}.sbody,.sessions form:not(.booking){padding:15px}.sessions dl{font-size:14px}.sessions textarea{font-size:16px}.booking .pair{display:block}.status{padding:4px 7px}.liveBox h2{font-size:21px}.sessions .rtabs a{font-size:13px}.sfilters input{font-size:14px}.work:has(.sessions) main{padding-inline:14px}.sessionMetrics{margin-bottom:16px}}
+
+
+.nextSession .btn{display:inline-flex}.sessions .sgrid>div{min-width:0}.sessions .booking label{min-width:0}.sbody select{width:100%}.sessionRow strong{overflow-wrap:anywhere}

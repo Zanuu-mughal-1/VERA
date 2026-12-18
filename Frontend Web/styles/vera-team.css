@@ -1,0 +1,39 @@
+.vera-member { display:flex; align-items:center; gap:10px; min-width:0; }
+.vera-head { display:block; width:42px; aspect-ratio:1; border-radius:50%; overflow:hidden; flex:none; }
+.vera-head img { display:block; width:100%; height:100%; object-fit:cover; }
+.vera-head img[src$="noor.webp"] { transform:scale(2.12); transform-origin:38% 30%; }
+.vera-head img[src$="saqib.webp"] { transform:scale(1.7); transform-origin:69% 22%; }
+.vera-roster { justify-content:space-evenly; padding:8px 14px; container-type:inline-size; }
+.vera-roster .vera-member { flex:1; }
+.vera-roster .vera-member + .vera-member { border-top:1px solid #e1e8ed; }
+.vera-roster h3 { margin:0; font:600 15px/1.25 var(--mv-font-family-sans); }
+.vera-roster .c-eaQQQH { display:block; font:400 12px/1.3 var(--mv-font-family-sans); color:#535d5a; }
+@container (max-width: 245px) {
+  .vera-roster .vera-head { width:30px; }
+  .vera-roster h3 { font-size:13px; }
+  .vera-roster .c-eaQQQH { font-size:11px; }
+}
+#the-team-behind-vera .c-hJfenv { height:auto; }
+#the-team-behind-vera .c-bBQyLn { aspect-ratio:auto; overflow:visible; }
+#the-team-behind-vera .c-fkaXRi { position:relative; aspect-ratio:3/2; overflow:hidden; border-radius:16px; }
+#the-team-behind-vera .c-hgeAvt { position:static; margin-top:12px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+#the-team-behind-vera .c-goznHV { padding:12px; }
+#the-team-behind-vera .c-gbMrfa { flex:none; }
+@media(max-width:1170px) and (min-width:1025px), (max-width:550px) {
+  #the-team-behind-vera .c-hgeAvt { grid-template-columns:1fr; }
+}
+
+#the-team-behind-vera .c-goznHV { min-height:88px; }
+@media (max-width:768px) {
+  .c-csvEkm.c-csvEkm-hobLln-layout-grid:has(.vera-roster) {
+    width:370px;
+    grid-template-columns:repeat(2, minmax(0,1fr));
+    grid-template-rows:repeat(2, minmax(0,1fr));
+    gap:12px;
+  }
+  .vera-roster { padding:3px 7px; }
+  .vera-roster .vera-member { gap:6px; }
+  .vera-roster .vera-head { width:24px; }
+  .vera-roster h3 { font-size:11px; }
+  .vera-roster .c-eaQQQH { font-size:9px; }
+}
