@@ -1,0 +1,78 @@
+html,body{max-width:100%;overflow-x:clip}header a[aria-label="Vera AI home"] svg{width:108px;max-width:30vw;height:auto}[hidden][role=group],.filtered{display:none!important}.local-demo{padding:26px;background:white;border:1px solid #e5e5e4;border-radius:20px;display:grid;gap:18px;margin-top:20px;color:#000805}.local-demo select,.local-demo button,.tour a,.tour button{padding:14px 20px;border-radius:30px;border:1px solid #ddd;font:inherit;color:inherit;background:white}.local-demo button,.tour a{background:#000805;color:white;text-decoration:none;display:inline-block}.tour{border:none;border-radius:26px;padding:28px;width:min(92%,720px);color:#01051b;background:#fbf8f4}.tour::backdrop{background:#01051ba8;backdrop-filter:blur(6px)}.tour img{display:block;width:100%;height:36vh;object-fit:contain;margin:20px 0}.tour footer{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.tour h2{font-size:28px;line-height:1.15;max-width:83%;margin:0 0 12px}.tour p{line-height:1.5}.tour .close{position:absolute;right:16px;top:16px;line-height:1;padding:12px 15px}[data-local-active=true]{background:#000805!important;color:white!important;border-radius:40px}[data-local-active=true] span{color:inherit!important;background:transparent!important}.local-panel{display:grid;place-items:center;min-width:0;height:100%;overflow:hidden}.local-panel img{width:100%;height:100%;object-fit:contain;max-height:395px}@media(prefers-reduced-motion:no-preference){.enter{animation:rise .6s both}@keyframes rise{from{opacity:0;translate:0 26px}to{opacity:1;translate:0 0}}}@media(max-width:720px){.local-nav{left:3vw!important;width:94vw}.tour{padding:20px}.tour img{height:28vh}}header a[aria-label="Vera AI home"]{color:inherit}.c-dNOwEd[aria-hidden=false]{height:auto;opacity:1}.c-dtpxir>div:has(canvas){opacity:1!important}.c-dtpxir canvas{touch-action:pan-y}.c-bHPvSW{position:relative;z-index:2}.c-eiBEUd .c-lhcwxv{opacity:.42}.c-eiBEUd .c-hRdXRl{opacity:.45}@media(max-width:640px){.c-dtpxir>div:has(canvas),.c-dtpxir canvas{width:78vw!important;height:78vw!important}}
+
+.vera-logo{display:block;width:108px;height:auto;flex-shrink:0} .c-jKEEJR.c-jKEEJR-bXZykG-wide-true{width:18px;height:14px} .c-eLrEzn{width:39px;height:29px}
+
+.vera-sample{font:500 14px/1.5 Arial,sans-serif;color:inherit;margin:12px 0}.vera-by{display:inline-flex;align-items:center;gap:6px;font:500 14px Arial,sans-serif;color:inherit;vertical-align:middle;text-decoration:none}.vera-by img{height:auto;width:76px}
+@media(max-width:640px){.vera-by{font-size:7px;gap:3px}.vera-by img{width:36px}}
+
+/* Blend the overview link into the lower left edge of the interview photo.
+   On phones the link already sits below the photo. */
+@media (min-width: 769px) {
+  .vera-interview::after {
+    content: "";
+    position: absolute;
+    inset: auto auto -1px -1px;
+    width: 430px;
+    height: 235px;
+    pointer-events: none;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 430 235' preserveAspectRatio='none'%3E%3Cpath fill='white' d='M0 0 C85 0 86 103 208 65 C365 14 361 235 430 235 H0 Z'/%3E%3C/svg%3E") no-repeat left bottom / 100% 100%;
+  }
+}
+@media (min-width: 769px) and (max-width: 1280px) {
+  .vera-interview::after { width: 420px; height: 165px; }
+}
+@media (min-width: 769px) and (max-width: 1024px) {
+  .vera-interview::after { width: 330px; height: 145px; }
+}
+
+/* Shared Alden preview in the product switcher and demo dialog */
+.alden-panel{container-type:inline-size}
+.alden-preview{
+  --pad:clamp(14px,5cqw,24px);
+  display:grid;gap:14px;width:100%;max-width:500px;
+  font:400 16px/1.4 "Euclid Circular A",sans-serif;
+  color:#000805;text-decoration:none;text-align:left;
+}
+.alden-preview:hover{text-decoration:none}
+.ap-summary,.ap-list{
+  display:block;border:1px solid #00080514;border-radius:11px;
+  background:white;box-shadow:0 12px 36px #2acf9126;
+}
+.ap-summary{padding:var(--pad)}
+.ap-head,.ap-person{display:flex;align-items:center;gap:11px;font-weight:500}
+.ap-head{font-size:18px}
+.ap-orb{
+  width:36px;height:36px;border-radius:50%;border:1px solid #7afab2;
+  background:radial-gradient(circle at 65% 32%,#7afab2 0 15%,transparent 42%),radial-gradient(circle at 28% 70%,#0f9866 0 18%,#40daca 46%,#1e4c3c 100%);
+}
+.ap-copy{display:block;margin-top:12px;font-size:clamp(15px,4.3cqw,19px);letter-spacing:-.015em}
+.ap-copy strong{font-weight:500}
+.ap-list{padding:0 var(--pad);background:rgba(255,255,255,.87)}
+.ap-person{padding:14px 0}
+.ap-person+.ap-person{border-top:1px solid #00080514}
+.alden-preview .ap-person img{width:44px;height:44px;margin:0;object-fit:cover;border-radius:50%;flex:none}
+.alden-preview small,.ap-status{display:block;color:#556560;font:400 13px/1.5 "Euclid Circular A",sans-serif}
+.ap-head small,.ap-status{margin-left:auto}
+.ap-status{font-size:12px;padding:4px 9px;background:#edf2f0;border-radius:18px}
+.ap-person:first-child .ap-status{background:#d9faeb;color:#076342}
+.tour .alden-preview{
+  display:grid;margin:18px auto;container-type:inline-size;
+  color:#000805;background:transparent;padding:0;border:0;border-radius:0;
+  font:400 16px/1.4 "Euclid Circular A",sans-serif;
+}
+@container (max-width:365px){
+  .ap-status{display:none}
+  .ap-person{padding:10px 0;font-size:14px}
+  .ap-head{font-size:16px}
+  .ap-copy{font-size:14px;margin-top:8px}
+  .ap-orb{width:29px;height:29px}
+}
+@media(max-width:1024px){
+  .alden-preview{gap:10px;--pad:14px}
+  .ap-person{padding:9px 0}
+  .ap-copy{font-size:14px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .alden-preview .ap-list{transition:transform .25s ease}
+  .alden-preview:is(:hover,:focus-visible) .ap-list{transform:translateY(-3px)}
+}
