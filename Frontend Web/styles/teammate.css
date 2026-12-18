@@ -1,0 +1,55 @@
+#teammate .c-cyMwhZ {
+  left: 84%;
+  top: 95%;
+}
+#teammate .c-cuvwGH {
+  --diameter: clamp(270px, 31vw, 373px);
+  justify-content: center;
+}
+#teammate .c-cRMLhb {position: relative}
+#teammate .orb,
+#teammate .orb canvas {
+  width: var(--diameter) !important;
+  height: var(--diameter) !important;
+  display: block;
+  border-radius: 50%;
+  cursor: grab;
+}
+#teammate .orb {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(circle at 54% 57%, #39bde8, #095790 40%, #083c40 59%, #33b8ae 68%);
+}
+#teammate .orb canvas:active {cursor: grabbing}
+#teammate .sparks {
+  position: absolute;
+  right: 98%;
+  top: 23%;
+  width: 42% !important;
+  height: 54% !important;
+  pointer-events: none;
+}
+#search-log {
+  position: absolute;
+  left: 0;
+  top: 21px;
+  width: min(366px, calc(50% - var(--diameter) / 2 - 36px));
+  height: auto;
+  font: 500 12.4px/18px "Onsite Mono", monospace;
+  color: #91a7a1;
+}
+#search-log p {margin: 0 0 10px; font: inherit; color: inherit}
+#search-log p:nth-child(even) {color: #718983}
+#search-log b {color: #42b394; font-weight: inherit}
+#search-log span {display: inline-block; white-space: pre}
+@media (min-width:769px) and (max-width:1100px) {
+  #teammate .c-cuvwGH {justify-content: flex-end; padding-right: 5%}
+  #search-log {width: calc(95% - var(--diameter) - 36px)}
+}
+@media (max-width:768px) {
+  #teammate .c-cuvwGH {--diameter: min(76vw, 340px); gap: 32px}
+  #teammate .c-cRMLhb {align-self: center}
+  #teammate .sparks {right: 29%; top: 80%; transform: rotate(-90deg) scale(.55)}
+  #search-log {position: relative; top: auto; width: 100%; flex: auto}
+}
+
