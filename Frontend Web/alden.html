@@ -4,38 +4,98 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Alden by VERA | AI Recruiter</title>
+<title>Alden AI | VERA | Autonomous AI Recruiter</title>
 <link rel="icon" href="media/vera-icon.svg">
 <link rel="stylesheet" href="styles/alden.css">
 <script defer src="alden.js"></script>
 </head>
 <body>
-<header><a href="index.html"><img src="media/vera-logo.svg" alt="VERA home" width="98"></a>
-<nav aria-label="Main"><a href="index.html">Platform</a><details name="header-menu"><summary>Recruiting</summary><div><a href="outreach.html">Outreach</a><a href="job-posts.html">Job Posts</a><a href="referrals.html">Referrals</a><a href="referral.html">Referral Program</a><a href="alden.html">Alden</a></div></details><a href="pricing.html">Pricing</a><a href="about.html">About</a><a class="cta" href="demo.html">View demos ↗</a></nav></header>
+<header>
+  <a href="index.html"><img src="media/vera-logo.svg" alt="VERA home" width="98"></a>
+  <nav aria-label="Main">
+    <a href="index.html">Platform</a>
+    <details name="header-menu">
+      <summary>Recruiting</summary>
+      <div>
+        <a href="outreach.html">Outreach</a>
+        <a href="job-posts.html">Job Posts</a>
+        <a href="referrals.html">Referrals</a>
+        <a href="referral.html">Referral Program</a>
+        <a href="alden.html">Alden</a>
+      </div>
+    </details>
+    <a href="pricing.html">Pricing</a>
+    <a href="about.html">About</a>
+    <a class="cta" href="demo.html">View demos ↗</a>
+  </nav>
+</header>
+
 <main>
-<div class="intro">
-<div class="label"><svg aria-hidden="true" width="29" height="25" viewBox="0 0 94 81"><path fill="currentColor" d="M0 81 40 0h23L24 81zm38 0 28-56 28 56z"/></svg>Alden by VERA</div>
-<h1>Meet your AI recruiter.</h1>
-<p>Give Alden a role to fill. Review the shortlist, approve the outreach and choose when to meet.</p>
-</div>
-<section aria-label="Sample recruiting workspace">
-<aside>
-<div class="eyebrow">Hiring workflow</div>
-<div id="stages">
-<a href="#understanding">Understanding</a>
-<a href="#discovery">Discovery</a>
-<a href="#engagement">Engagement</a>
-<a href="#coordination">Coordination</a>
-<a href="#learning">Learning</a>
-</div>
-</aside>
-<article>
-<div class="bar"><span>Backend Engineer</span><small>Interactive demo</small></div>
-<div id="panel" aria-live="polite"></div>
-<div class="actions"><button id="reset">Reset demo</button><button class="cta" id="next">Find candidates →</button></div>
-</article>
-</section>
-<p class="note">Fictional profiles and sample replies. No messages or calendar invitations are sent.</p>
+  <section class="intro wrap">
+    <div>
+      <p class="label">Alden AI</p>
+      <h1>Meet Alden, <br>your <em>AI recruiter.</em></h1>
+      <p class="summary">Give Alden a role to fill. It finds candidates, checks their work and drafts a personal introduction. You decide who to contact.</p>
+      <div class="actions"><a class="cta" href="demo.html">Book a demo</a><a href="#workspace">Try the demo ↓</a></div>
+    </div>
+    <div class="portrait"><img src="media/vera-interview.jpg" alt="A recruiter speaking with a candidate"></div>
+  </section>
+
+  <section id="workspace" class="wrap" aria-labelledby="demo-title">
+    <div class="heading">
+      <div><p class="label">Interactive demo</p><h2 id="demo-title">From brief to interview</h2></div>
+      <label class="role">Sample role
+        <select id="role"><option value="backend">Backend Engineer</option><option value="design">Product Designer</option><option value="gtm">Founding AE</option></select>
+      </label>
+    </div>
+    <div class="walk">
+      <div class="steps" role="group" aria-label="Recruiting stages">
+        <button data-step="0">Brief</button><button data-step="1">Shortlist</button>
+        <button data-step="2">Outreach</button><button data-step="3">Schedule</button>
+      </div>
+      <div class="preview">
+        <div id="scene" aria-live="polite"></div>
+        <button class="cta" id="next">Find candidates →</button>
+      </div>
+    </div>
+    <p class="note">Sample profiles and replies. This demo sends no messages or calendar invitations.</p>
+  </section>
+
+  <section class="division">
+    <div class="wrap">
+      <p class="label">Working with Alden</p>
+      <h2>Who does what?</h2>
+      <table>
+        <thead><tr><th scope="col">Alden</th><th scope="col">Your hiring team</th></tr></thead>
+        <tbody>
+          <tr><td>Searches for people with relevant experience.</td><td>Set the requirements and priorities for the role.</td></tr>
+          <tr><td>Links each recommendation to examples of work.</td><td>Review the shortlist and adjust the criteria.</td></tr>
+          <tr><td>Drafts a message for each candidate.</td><td>Edit and approve the first message.</td></tr>
+          <tr><td>Follows up, coordinates times and updates your ATS.</td><td>Meet the candidates and make the hiring decision.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="research wrap">
+    <div><p class="label">Candidate research</p><h2>What goes into<br> a shortlist?</h2></div>
+    <div>
+      <details open><summary>Examples of work</summary><p>Alden checks public projects, code contributions and design portfolios for evidence of the skills in your brief.</p></details>
+      <details><summary>Career progression</summary><p>See how a candidate’s responsibilities changed across roles, from individual projects to leading a team.</p></details>
+      <details><summary>Team and company experience</summary><p>Compare the size, industry and stage of previous teams with the environment you’re hiring for.</p></details>
+      <details><summary>Outreach and follow-up</summary><p>Review drafts in your team’s voice before sending. Alden respects opt-outs and contact limits, then records replies and bookings in your ATS.</p></details>
+    </div>
+  </section>
+  <section class="closing">
+    <h2>Put Alden on your next search.</h2>
+    <div class="actions"><a class="cta" href="demo.html">Book a demo</a><a href="sign-up.html">Start for free ↗</a></div>
+  </section>
 </main>
-<footer><a href="index.html">← Back to VERA</a><a href="sourcing.html">Sourcing</a><a href="outreach.html">Outreach</a></footer>
-</body></html>
+<footer>
+  <a href="index.html">← Back to VERA</a>
+  <a href="sourcing.html">Sourcing</a>
+  <a href="outreach.html">Outreach</a>
+  <a href="referrals.html">Referrals</a>
+</footer>
+</body>
+</html>
