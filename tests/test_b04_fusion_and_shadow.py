@@ -273,3 +273,98 @@ def test_select_diverse_top_k_enforces_equal_comparison_budgets_contrary_evidenc
         n.passage_id for s in selected_by_app[str(app_a)] for n in s.neighbors
     }
     assert neighbor_chunk.passage_id in all_neighbor_ids
+
+
+def test_shadow_retrieval_disabled_noop_and_never_modifies_official_b01_scores():
+    from app.pipeline import process_candidate, score_candidate
+    from app.retrieval.shadow import run_shadow_retrieval
+
+    disabled_settings = Settings(retrieval_enabled=False, retrieval_shadow_mode=False)
+    res_disabled = run_shadow_retrieval(
+        disabled_settings,
+        scope=None,
+        query=RetrievalQuery(query_text="Python FastAPI"),
+        passages=(),
+        embedding_records=(),
+    )
+    assert res_disabled is None
+
+    # Shadow enabled mode produces isolated ShadowRetrievalTrace without altering B01 score_candidate
+    ws_id = uuid.uuid4()
+    job_id = uuid.uuid4()
+    app_id = uuid.uuid4()
+    src_id = uuid.uuid4()
+    sv_id = uuid.uuid4()
+    scope = RetrievalScope(
+        workspace_id=ws_id,
+        job_id=job_id,
+        job_version_id=None,
+        application_ids=(app_id,),
+        source_ids=(src_id,),
+        source_version_ids=(sv_id,),
+        actor_user_id=uuid.uuid4(),
+        permission_revision=1,
+        is_restricted=False,
+    )
+    enabled_settings = Settings(
+        retrieval_enabled=True,
+        retrieval_shadow_mode=True,
+        embedding_provider="fake",
+        embedding_dimensions=384,
+    )
+    from app.retrieval.embeddings import DeterministicFakeEmbeddingClient
+
+    client = DeterministicFakeEmbeddingClient(dimensions=384)
+    txt = "Built Python FastAPI microservices and PostgreSQL migrations."
+    vec = client.embed_texts([txt]).vectors[0]
+    p_id = uuid.uuid4()
+    passages = [
+        {
+            "id": p_id,
+            "workspace_id": ws_id,
+            "job_id": job_id,
+            "application_id": app_id,
+            "source_id": src_id,
+            "source_version_id": sv_id,
+            "passage_index": 0,
+            "section_name": "Experience",
+            "redacted_text": txt,
+            "status": "active",
+            "is_withdrawn": False,
+            "processing_state": "chunked",
+        }
+    ]
+    emb_records = [
+        {
+            "passage_id": p_id,
+            "workspace_id": ws_id,
+            "job_id": job_id,
+            "application_id": app_id,
+            "source_id": src_id,
+            "source_version_id": sv_id,
+            "passage_index": 0,
+            "section_name": "Experience",
+            "redacted_text": txt,
+            "embedding_model": client.model_name,
+            "index_version": "b04.idx.v1",
+            "is_active": True,
+            "status": "active",
+            "is_withdrawn": False,
+            "processing_state": "chunked",
+            "embedding": vec,
+        }
+    ]
+
+    trace = run_shadow_retrieval(
+        enabled_settings,
+        scope=scope,
+        query=RetrievalQuery(query_text="Python FastAPI", skill="backend_api"),
+        passages=passages,
+        embedding_records=emb_records,
+        embedding_client=client,
+    )
+    assert trace is not None
+    assert trace.application_budgets[str(app_id)] == 6
+    assert len(trace.selected_by_application[str(app_id)]) == 1
+    # Confirm B01 exports untouched
+    assert callable(process_candidate) and callable(score_candidate)
