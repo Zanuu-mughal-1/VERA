@@ -476,6 +476,8 @@ def process_claimed_run_task(
         engine,
         actor_user_id=actor_user_id,
         workspace_id=claimed.workspace_id,
+        job_id=job_id,
+        approved_requirements=list(jv_row[5] or []),
         task_id=claimed.task_id,
         claim_token=claimed.claim_token,
         lease_generation=claimed.lease_generation,

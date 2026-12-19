@@ -9,6 +9,7 @@ import os
 import re
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import List
 
@@ -615,7 +616,28 @@ def test_b03_source_read_cache_freshness_revocation_and_workspace_isolation(monk
         session_secret_key="x" * 32,
         rate_limit_hmac_key="y" * 32,
         source_storage_root=str(tmp_path / "b03_cache_store"),
+        retrieval_enabled=True,
     )
+
+    indexed_application_ids = []
+    index_should_fail = False
+
+    class _IndexResult:
+        activated = True
+
+    monkeypatch.setattr(
+        "app.retrieval.embeddings.get_embedding_client",
+        lambda _settings: object(),
+    )
+
+    def _fake_index(_conn, *, workspace_id, application_id, embedding_client):
+        assert embedding_client is not None
+        indexed_application_ids.append((workspace_id, application_id))
+        if index_should_fail:
+            raise RuntimeError("synthetic provider/database failure")
+        return _IndexResult()
+
+    monkeypatch.setattr("app.storage.embeddings.index_application_passages", _fake_index)
 
     # Keep permission_revision fixed (e.g. 1) until revocation to prove version/reindex cache invalidation works
     # independently of permission_revision changes.
@@ -675,6 +697,10 @@ def test_b03_source_read_cache_freshness_revocation_and_workspace_isolation(monk
             self.versions = {}  # (ws_id, sv_id) -> dict
             self.passages = []  # list of dict
             self.purge_tasks = {}  # (ws_id, src_id, idem) -> dict
+
+        @contextmanager
+        def begin_nested(self):
+            yield
 
         def _next_ts(self):
             self._tick += 1
@@ -815,7 +841,10 @@ def test_b03_source_read_cache_freshness_revocation_and_workspace_isolation(monk
                     1 for sp in self.passages
                     if sp["workspace_id"] == p["ws_id"]
                     and sp["source_version_id"] == p["sv_id"]
-                    and sp["chunking_version"] == p["chk_ver"]
+                    and (
+                        "AND chunking_version" not in sql
+                        or sp["chunking_version"] == p["chk_ver"]
+                    )
                 )
                 return _MemResult(scalar=cnt)
             if sql.startswith("DELETE FROM public.source_passages"):
@@ -973,6 +1002,42 @@ def test_b03_source_read_cache_freshness_revocation_and_workspace_isolation(monk
         settings=settings,
         storage_root=tmp_path / "b03_cache_store",
     )
+    assert indexed_application_ids == [(ws1_id, app1_id), (ws2_id, app2_id)]
+
+    # An idempotent request retries a previously failed index without creating
+    # another B03 source version or passage set.
+    index_should_fail = True
+    r1_failed_index = register_and_ingest_source(
+        conn,
+        workspace_id=ws1_id,
+        application_id=app1_id,
+        kind="other_external",
+        source_key="notes-ws1",
+        raw_bytes=b"Workspace One Summary\nBuilt resilient Kafka workers in production.",
+        mime_type="text/plain",
+        actor_user_id=user_id,
+        settings=settings,
+        storage_root=tmp_path / "b03_cache_store",
+    )
+    assert not r1_failed_index.created
+    assert r1_failed_index.retrieval_index_status == "retry_required"
+    assert r1_failed_index.retrieval_index_error == "RuntimeError"
+    index_should_fail = False
+    r1_retry = register_and_ingest_source(
+        conn,
+        workspace_id=ws1_id,
+        application_id=app1_id,
+        kind="other_external",
+        source_key="notes-ws1",
+        raw_bytes=b"Workspace One Summary\nBuilt resilient Kafka workers in production.",
+        mime_type="text/plain",
+        actor_user_id=user_id,
+        settings=settings,
+        storage_root=tmp_path / "b03_cache_store",
+    )
+    assert not r1_retry.created
+    assert r1_retry.retrieval_index_status == "indexed"
+    assert indexed_application_ids[-2:] == [(ws1_id, app1_id), (ws1_id, app1_id)]
 
     # Populate read caches for both ws1 and ws2
     src1_v1 = get_source_checked(

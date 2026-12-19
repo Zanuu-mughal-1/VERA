@@ -1813,6 +1813,8 @@ def application_sources_collection(app_id_raw: str) -> Response:
                     "page_count": res.page_count,
                     "passage_count": res.passage_count,
                     "created": res.created,
+                    "retrieval_index_status": res.retrieval_index_status,
+                    "retrieval_index_error": res.retrieval_index_error,
                 },
                 201 if res.created else 200,
             )

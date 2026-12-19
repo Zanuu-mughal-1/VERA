@@ -28,6 +28,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.types import UserDefinedType
 
 from app.db.models import NAMING_CONVENTION
 
@@ -56,6 +57,9 @@ class Source(B03Base):
         ),
         UniqueConstraint("workspace_id", "application_id", "kind", "source_key", name="uq_sources_ws_app_kind_key"),
         UniqueConstraint("workspace_id", "job_id", "id", name="uq_sources_ws_job_id"),
+        UniqueConstraint(
+            "workspace_id", "job_id", "id", "application_id", name="uq_sources_ws_job_id_app"
+        ),
         UniqueConstraint("workspace_id", "id", name="uq_sources_ws_id"),
         Index("ix_sources_ws_app_status", "workspace_id", "application_id", "status"),
         {"schema": "public"},
@@ -114,11 +118,30 @@ class SourceVersion(B03Base):
             name="fk_source_versions_ws_job_src",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["workspace_id", "job_id", "source_id", "application_id"],
+            [
+                "public.sources.workspace_id",
+                "public.sources.job_id",
+                "public.sources.id",
+                "public.sources.application_id",
+            ],
+            name="fk_source_versions_ws_job_src_app",
+            ondelete="RESTRICT",
+        ),
         UniqueConstraint("workspace_id", "source_id", "version", name="uq_source_versions_ws_src_ver"),
         UniqueConstraint(
             "workspace_id", "source_id", "content_sha256", name="uq_source_versions_ws_src_sha"
         ),
         UniqueConstraint("workspace_id", "job_id", "id", name="uq_source_versions_ws_job_id"),
+        UniqueConstraint(
+            "workspace_id",
+            "job_id",
+            "id",
+            "source_id",
+            "application_id",
+            name="uq_source_versions_ws_job_id_src_app",
+        ),
         UniqueConstraint("workspace_id", "id", name="uq_source_versions_ws_id"),
         {"schema": "public"},
     )
@@ -191,6 +214,27 @@ class SourcePassage(B03Base):
             ],
             name="fk_source_passages_ws_job_sv",
             ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "job_id", "source_version_id", "source_id", "application_id"],
+            [
+                "public.source_versions.workspace_id",
+                "public.source_versions.job_id",
+                "public.source_versions.id",
+                "public.source_versions.source_id",
+                "public.source_versions.application_id",
+            ],
+            name="fk_source_passages_ws_job_sv_src_app",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "workspace_id",
+            "job_id",
+            "id",
+            "source_id",
+            "source_version_id",
+            "application_id",
+            name="uq_source_passages_ws_job_id_src_sv_app",
         ),
         UniqueConstraint(
             "workspace_id",
@@ -300,3 +344,95 @@ class SourcePurgeTask(B03Base):
         DateTime(timezone=True), nullable=False, server_default=text("pg_catalog.now()")
     )
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PgVectorType(UserDefinedType):
+    """Minimal SQLAlchemy column type mapping to PostgreSQL `public.vector(dims)`."""
+
+    cache_ok = True
+
+    def __init__(self, dimensions: int = 384) -> None:
+        self.dimensions = int(dimensions)
+
+    def get_col_spec(self, **kw: Any) -> str:
+        return f"public.vector({self.dimensions})"
+
+
+class B04Base(DeclarativeBase):
+    """Separate SQLAlchemy metadata for VERA B04 retrieval tables (`public.passage_embeddings`)."""
+
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+
+class PassageEmbedding(B04Base):
+    __tablename__ = "passage_embeddings"
+    __table_args__ = (
+        CheckConstraint("embedding_dimensions = 384", name="embedding_dimensions_fixed"),
+        CheckConstraint("length(trim(embedding_model)) > 0", name="embedding_model_nonempty"),
+        CheckConstraint("length(trim(preprocessing_version)) > 0", name="preprocessing_version_nonempty"),
+        CheckConstraint("length(trim(index_version)) > 0", name="index_version_nonempty"),
+        CheckConstraint("redacted_text_sha256 ~ '^[0-9a-f]{64}$'", name="redacted_sha_hex"),
+        ForeignKeyConstraint(
+            ["workspace_id", "job_id", "source_id"],
+            ["public.sources.workspace_id", "public.sources.job_id", "public.sources.id"],
+            name="fk_passage_embeddings_ws_job_src",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            [
+                "workspace_id",
+                "job_id",
+                "passage_id",
+                "source_id",
+                "source_version_id",
+                "application_id",
+            ],
+            [
+                "public.source_passages.workspace_id",
+                "public.source_passages.job_id",
+                "public.source_passages.id",
+                "public.source_passages.source_id",
+                "public.source_passages.source_version_id",
+                "public.source_passages.application_id",
+            ],
+            name="fk_passage_embeddings_ws_job_passage",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "workspace_id",
+            "passage_id",
+            "embedding_model",
+            "preprocessing_version",
+            "index_version",
+            name="uq_passage_embeddings_ws_pas_model_prep_idx",
+        ),
+        Index(
+            "ix_passage_embeddings_ws_app_active",
+            "workspace_id",
+            "application_id",
+            "is_active",
+            "embedding_model",
+            "index_version",
+        ),
+        {"schema": "public"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("extensions.gen_random_uuid()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    job_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    source_version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    application_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    passage_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    embedding_model: Mapped[str] = mapped_column(String(128), nullable=False)
+    embedding_dimensions: Mapped[int] = mapped_column(Integer, nullable=False)
+    preprocessing_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    index_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    redacted_text_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    embedding: Mapped[Any] = mapped_column(PgVectorType(384), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("pg_catalog.now()")
+    )
