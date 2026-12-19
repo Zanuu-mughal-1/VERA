@@ -288,20 +288,42 @@ def test_rag_pgvector_embeddings_and_ask_vera_excluded():
     for banned_dep in ("pgvector", "qdrant", "pinecone", "chromadb", "faiss", "weaviate", "sentence-transformers"):
         assert banned_dep not in req_txt
 
-    forbidden_code_re = re.compile(
-        r"(?:\bpgvector\b|\bask_vera\b|/api/v1/jobs/[^/]+/questions|/citations/|vector\s*\(\s*\d+\s*\)|CREATE\s+EXTENSION\s+[^;]*\bvector\b)",
+    forbidden_b05_re = re.compile(
+        r"(?:\bask_vera\b|/api/v1/jobs/[^/]+/questions|/citations/)",
         re.I,
     )
+    forbidden_vector_re = re.compile(
+        r"(?:\bpgvector\b|vector\s*\(\s*\d+\s*\)|CREATE\s+EXTENSION\s+[^;]*\bvector\b)",
+        re.I,
+    )
+    # B04-authorized pgvector paths; B01/B02/B03 modules and B05 Ask VERA remain excluded.
+    b04_vector_allowed_relpaths = {
+        "scripts/dba_bootstrap_b04_pgvector.sql",
+        "alembic/versions/0004_b04_retrieval.py",
+        "app/storage/models.py",
+        "app/storage/embeddings.py",
+        "app/retrieval/contracts.py",
+        "app/retrieval/embeddings.py",
+        "app/retrieval/lexical.py",
+        "app/retrieval/vector.py",
+        "app/retrieval/fusion.py",
+        "app/retrieval/eval.py",
+        "app/retrieval/benchmark.py",
+    }
     scan_dirs = [ROOT / "app", ROOT / "alembic", ROOT / "scripts"]
     for base in scan_dirs:
         for path in base.rglob("*"):
             if not path.is_file() or path.suffix not in (".py", ".sql"):
                 continue
+            rel = path.relative_to(ROOT).as_posix()
+            allow_b04_vector = rel in b04_vector_allowed_relpaths
             raw = path.read_text(encoding="utf-8")
             if path.suffix == ".sql":
                 no_block = re.sub(r"/\*.*?\*/", "", raw, flags=re.DOTALL)
                 clean_sql = re.sub(r"--[^\r\n]*", "", no_block)
-                assert not forbidden_code_re.search(clean_sql), f"Forbidden RAG SQL artifact in {path}"
+                assert not forbidden_b05_re.search(clean_sql), f"Forbidden B05 SQL artifact in {path}"
+                if not allow_b04_vector:
+                    assert not forbidden_vector_re.search(clean_sql), f"Forbidden vector SQL artifact in {path}"
                 continue
 
             tree = ast.parse(raw, filename=str(path))
@@ -319,12 +341,18 @@ def test_rag_pgvector_embeddings_and_ask_vera_excluded():
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     for alias in node.names:
-                        assert not forbidden_code_re.search(alias.name), f"Forbidden import {alias.name!r} in {path}"
+                        assert not forbidden_b05_re.search(alias.name), f"Forbidden import {alias.name!r} in {path}"
+                        if not allow_b04_vector:
+                            assert not forbidden_vector_re.search(alias.name), f"Forbidden vector import {alias.name!r} in {path}"
                 elif isinstance(node, ast.ImportFrom):
                     mod = node.module or ""
-                    assert not forbidden_code_re.search(mod), f"Forbidden import {mod!r} in {path}"
+                    assert not forbidden_b05_re.search(mod), f"Forbidden import {mod!r} in {path}"
+                    if not allow_b04_vector:
+                        assert not forbidden_vector_re.search(mod), f"Forbidden vector import {mod!r} in {path}"
                 elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                    assert not forbidden_code_re.search(node.name), f"Forbidden symbol {node.name!r} in {path}"
+                    assert not forbidden_b05_re.search(node.name), f"Forbidden symbol {node.name!r} in {path}"
+                    if not allow_b04_vector:
+                        assert not forbidden_vector_re.search(node.name), f"Forbidden vector symbol {node.name!r} in {path}"
                 elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstring_nodes:
                     low = node.value.lower()
                     if "zero rag" in low or "no rag" in low or "excluded" in low:
@@ -332,7 +360,9 @@ def test_rag_pgvector_embeddings_and_ask_vera_excluded():
                     # B01 skill taxonomy lists candidate resume keywords (e.g. 'pgvector') legitimately.
                     if path == ROOT / "app" / "tools" / "ontology.py" and node.value.strip().lower() == "pgvector":
                         continue
-                    assert not forbidden_code_re.search(node.value), f"Forbidden string in {path}: {node.value[:120]!r}"
+                    assert not forbidden_b05_re.search(node.value), f"Forbidden B05 string in {path}: {node.value[:120]!r}"
+                    if not allow_b04_vector:
+                        assert not forbidden_vector_re.search(node.value), f"Forbidden vector string in {path}: {node.value[:120]!r}"
 
 
 # ---------------------------------------------------------------------------
