@@ -1371,6 +1371,8 @@ def execute_and_commit_task(
     *,
     actor_user_id: uuid.UUID,
     workspace_id: uuid.UUID,
+    job_id: Optional[uuid.UUID] = None,
+    approved_requirements: Sequence[Mapping[str, Any]] = (),
     task_id: uuid.UUID,
     claim_token: uuid.UUID,
     lease_generation: int,
@@ -1407,6 +1409,76 @@ def execute_and_commit_task(
             jd_is_text=jd_is_text,
             enrich=enrich,
         )
+        # B04 shadow retrieval is separate from the official run and best-effort:
+        # retrieval failures never change the baseline report or task result.
+        if eff.retrieval_enabled and eff.retrieval_shadow_mode:
+            snapshot["retrieval_shadow_active"] = True
+            try:
+                if job_id is None:
+                    raise ValueError("shadow_job_id_unavailable")
+
+                from app.retrieval.contracts import RetrievalQuery
+                from app.retrieval.scope import resolve_authorized_retrieval_scope
+                from app.retrieval.shadow import run_shadow_retrieval_postgres, serialize_shadow_trace
+
+                skills: list[str] = []
+                aliases: list[str] = []
+                fallback_terms: list[str] = []
+                for requirement in approved_requirements:
+                    skill = str(requirement.get("skill") or "").strip()
+                    if skill:
+                        skills.append(skill)
+                    for key in ("requirement", "description", "title", "name"):
+                        value = requirement.get(key)
+                        if isinstance(value, str) and value.strip():
+                            fallback_terms.append(value.strip())
+                    req_aliases = requirement.get("aliases") or ()
+                    if isinstance(req_aliases, str):
+                        req_aliases = (req_aliases,)
+                    if isinstance(req_aliases, Sequence):
+                        aliases.extend(str(alias).strip() for alias in req_aliases if str(alias).strip())
+                query_terms = skills or fallback_terms
+                if not query_terms:
+                    raise ValueError("approved_retrieval_requirements_unavailable")
+                query = RetrievalQuery(
+                    query_text=" ".join(dict.fromkeys(query_terms)),
+                    skill=skills[0] if skills else None,
+                    aliases=tuple(dict.fromkeys(aliases)),
+                )
+
+                trace_id = f"b04-shadow-{task_id.hex}-{lease_generation}"
+                with engine.begin() as shadow_conn:
+                    bind_rls_context(
+                        shadow_conn,
+                        user_id=actor_user_id,
+                        workspace_id=workspace_id,
+                    )
+                    scope = resolve_authorized_retrieval_scope(
+                        shadow_conn,
+                        workspace_id=workspace_id,
+                        job_id=job_id,
+                        application_ids=application_ids,
+                        user_id=actor_user_id,
+                    )
+                    trace = run_shadow_retrieval_postgres(
+                        eff,
+                        conn=shadow_conn,
+                        scope=scope,
+                        query=query,
+                        trace_id=trace_id,
+                    )
+
+                if trace is not None:
+                    snapshot["retrieval_shadow_trace"] = serialize_shadow_trace(trace)
+                else:
+                    snapshot["retrieval_shadow_trace"] = {"status": "skipped"}
+            except Exception as exc:
+                # Keep error details out of persisted traces; exception messages may
+                # contain SQL or source data. The class is enough for operations triage.
+                snapshot["retrieval_shadow_trace"] = {
+                    "status": "failed",
+                    "error_type": type(exc).__name__[:64],
+                }
 
     payload = build_persistence_payload_from_run_result(
         run_result,
