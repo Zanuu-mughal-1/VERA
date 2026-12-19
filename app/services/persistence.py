@@ -10,8 +10,9 @@ Architecture & Recovery Contract:
   claiming, heartbeats, and single-transaction fenced commits (`StaleLeaseError` on stale workers).
 - Executes plain `INSERT` statements (no `ON CONFLICT DO NOTHING`) for `run_candidates` and
   `run_candidate_matches` so inconsistent duplicates fail loudly with `IntegrityError`.
-- Preserves B02 zero-PII and zero-RAG invariants: zero raw resumes, `RawContact`, redacted resume
-  text, verbatim evidence quotes, embeddings, or vector storage exist in persisted records.
+- Preserves B02 scoring-record minimization: scored run records contain no raw resumes, `RawContact`,
+  redacted resume text, verbatim evidence quotes, or embedding vectors. B04 derived embeddings are
+  stored separately in `public.passage_embeddings` under its own RLS policies.
 """
 
 from __future__ import annotations

@@ -49,14 +49,16 @@ PostgreSQL marks `pgvector` (`vector`) with `trusted = false`. A superuser (`pos
 Then run Alembic upgrade/downgrade under the normal migration owner role:
 
 ```powershell
-# Upgrade
-.\.venv\Scripts\python.exe -m alembic -x target=test upgrade 0004_b04_retrieval
+# Upgrade through the current B04 schema head, including relationship-integrity constraints
+.\.venv\Scripts\python.exe -m alembic -x target=test upgrade head
 
 # Rollback
 .\.venv\Scripts\python.exe -m alembic -x target=test downgrade 0003_b03_data_foundation
 ```
 
 `0004_b04_retrieval` also updates `public.purge_revoked_source_passages(uuid, uuid)` so derived `public.passage_embeddings` rows are deleted together with `public.source_passages` during source purge, and `downgrade()` cleanly restores the `0003` purge function before dropping `public.passage_embeddings` and `source_passages.tsv`.
+
+`0005_b04_relationship_integrity` adds composite keys and foreign keys tying each source version to its source/application, each passage to its source/version/application, and each embedding to the exact passage tuple. It also preserves the embedding-to-passage delete cascade. The migration preflights existing relationships and aborts without changing data if it finds mismatches. PostgreSQL retrieval independently checks the same identifiers in its joins.
 
 ## Evaluation & Benchmark Results
 The bundled fixture `tests/fixtures/b04_eval_dataset.json` is synthetic validation data, not an approved representative held-out evaluation set. The current offline harness uses `DeterministicFakeEmbeddingClient(dimensions=384)` and reports these fixture-only results (`b04.eval.v1`):
@@ -74,13 +76,12 @@ The in-memory latency benchmark (`run_retrieval_benchmark(num_applications=100, 
 
 These figures are not PostgreSQL retrieval latency, end-to-end worker latency, or a measured paid-provider cost. Therefore T03 and T08 acceptance remain unverified until an approved held-out dataset and representative deployed workload/provider measurements are available.
 
-Live PostgreSQL verification used synthetic fixture records in the isolated temporary database `vera_b03_live_3ceab4b5ab_test`, not the long-lived `vera_test`. The `@pytest.mark.pg` tests execute the actual lexical, vector, PostgreSQL hybrid, scope, and index-publication paths with fixture setup/cleanup under `vera_test_owner` and retrieval under `vera_app`. These tests verify query behavior and rollback semantics; they are not a live latency benchmark.
+Earlier live PostgreSQL verification used synthetic fixture records in the isolated temporary database `vera_b03_live_3ceab4b5ab_test`. After adding `0005_b04_relationship_integrity`, the seven B04 PostgreSQL integration tests and the B04 RLS/security test were also run against `vera_test` at revision `0005_b04_relationship_integrity`, after verifying the effective database and role identities. The tests execute lexical, vector, PostgreSQL hybrid, scope, indexing, relationship-integrity, purge, rollback, and concurrency paths with fixture setup/cleanup under `vera_test_owner` and retrieval under `vera_app`. They are not a live latency benchmark.
 
 ## Known Scope & Environment Limitations
-- Do not run the migration as part of these tests. `vera_test` must already have revision `0004_b04_retrieval` and pgvector installed in `public`.
+- Do not run migrations as part of these tests. `vera_test` must already have revision `0005_b04_relationship_integrity` and pgvector installed in `public`.
 - Offline Recall@6 and concurrency measurements use the in-memory `DeterministicFakeEmbeddingClient` over synthetic passages. The fixture is not suitable evidence of production-quality recall. The live PostgreSQL integration tests validate retrieval behavior, but no production-sized live HNSW latency benchmark, end-to-end worker p50/p95 measurement, or OpenAI embedding cost measurement has been performed.
-- Shadow retrieval is best-effort. A failed trace is stored with a safe error type while official scoring and persistence continue.
+- Shadow retrieval is best-effort. A shadow failure stores only its exception type and does not stop official persistence. This sanitization guarantee applies only to the B04 shadow boundary.
 - Source ingestion indexes synchronously inside its existing caller-owned database transaction when retrieval is enabled. A durable background indexing queue and operational retry scheduler do not yet exist; a repeated idempotent source-upload request retries a failed index.
 - T01 has focused RLS, scope, source-lifecycle, and no-PII tests, but a system-wide zero-leak acceptance across all exports, caches, logs, and future downstream workflows has not been proven.
-- The legacy `/api/export/<run_id>/<fmt>` cache is bound to a random per-browser HttpOnly owner cookie and API responses are marked `no-store`; this protects cached runs across browser clients. It is an anonymous browser capability, not an authenticated VERA user identity, so it does not replace account-level authorization for a public multi-user deployment.
-- Legacy pipeline and API failures now return safe messages and do not print exception messages that could contain uploaded paths or document excerpts.
+- The legacy Flask pipeline, routes, and `_RUN_CACHE` remain under the B01 baseline boundary and are unchanged by B04. B04 does not guarantee that legacy pipeline errors sanitize exception text or suppress tracebacks; legacy pipeline/API error handling and export-cache ownership remain unverified. Any future change to legacy pipeline error handling requires a separate B01-owned decision and approval.
