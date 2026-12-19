@@ -5,6 +5,7 @@ Excludes B05 AI claim verification / Ask VERA (`/questions`, `/citations/`).
 
 from __future__ import annotations
 
+from app.retrieval.benchmark import RetrievalBenchmarkReport, run_retrieval_benchmark
 from app.retrieval.chunker import (
     CHUNKING_VERSION,
     ChunkCandidate,
@@ -29,6 +30,7 @@ from app.retrieval.embeddings import (
     cosine_similarity,
     get_embedding_client,
 )
+from app.retrieval.eval import EvalRecallReport, evaluate_recall_at_6
 from app.retrieval.fusion import (
     deduplicate_overlapping_spans,
     has_date_boundary_cue,
@@ -101,4 +103,8 @@ __all__ = [
     "is_shadow_retrieval_active",
     "run_shadow_retrieval",
     "run_shadow_retrieval_postgres",
+    "EvalRecallReport",
+    "evaluate_recall_at_6",
+    "RetrievalBenchmarkReport",
+    "run_retrieval_benchmark",
 ]
