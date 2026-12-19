@@ -15,6 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SQL_PGVECTOR_DBA = ROOT / "scripts" / "dba_bootstrap_b04_pgvector.sql"
 MIGRATION_0004 = ROOT / "alembic" / "versions" / "0004_b04_retrieval.py"
+MIGRATION_0005 = ROOT / "alembic" / "versions" / "0005_b04_relationship_integrity.py"
 
 
 def _strip_sql_comments(sql_text: str) -> str:
@@ -49,6 +50,16 @@ def test_b04_metadata_preserves_b02_and_b03_tables():
     for banned in ("raw_resume", "raw_text", "redacted_text", "email", "phone", "raw_contact"):
         assert banned not in cols
 
+    source = B03Base.metadata.tables["public.sources"]
+    source_version = B03Base.metadata.tables["public.source_versions"]
+    passage = B03Base.metadata.tables["public.source_passages"]
+    assert "uq_sources_ws_job_id_app" in {c.name for c in source.constraints}
+    assert "fk_source_versions_ws_job_src_app" in {c.name for c in source_version.constraints}
+    assert "uq_source_versions_ws_job_id_src_app" in {c.name for c in source_version.constraints}
+    assert "fk_source_passages_ws_job_sv_src_app" in {c.name for c in passage.constraints}
+    assert "uq_source_passages_ws_job_id_src_sv_app" in {c.name for c in passage.constraints}
+    assert "fk_passage_embeddings_ws_job_passage" in {c.name for c in tbl.constraints}
+
 
 def test_alembic_0004_offline_upgrade_and_downgrade_sql(capsys):
     from alembic import command
@@ -81,6 +92,33 @@ def test_alembic_0004_offline_upgrade_and_downgrade_sql(capsys):
     assert "DROP TABLE public.passage_embeddings" in down_sql
     assert "DROP INDEX" in down_sql
     assert "DROP COLUMN tsv" in down_sql
+
+
+def test_alembic_0005_relationship_integrity_offline_upgrade_and_downgrade_sql(capsys):
+    from alembic import command
+    from alembic.config import Config
+
+    assert MIGRATION_0005.exists()
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option(
+        "sqlalchemy.url",
+        "postgresql+psycopg://vera_migrator:offline@localhost:5432/vera_test",
+    )
+    command.upgrade(cfg, "0004_b04_retrieval:0005_b04_relationship_integrity", sql=True)
+    up_sql = capsys.readouterr().out
+    assert "0005 preflight found source_versions inconsistent with sources" in up_sql
+    assert "uq_sources_ws_job_id_app" in up_sql
+    assert "fk_source_versions_ws_job_src_app" in up_sql
+    assert "fk_source_passages_ws_job_sv_src_app" in up_sql
+    assert "uq_source_passages_ws_job_id_src_sv_app" in up_sql
+    assert "ON DELETE CASCADE" in up_sql
+
+    command.downgrade(cfg, "0005_b04_relationship_integrity:0004_b04_retrieval", sql=True)
+    down_sql = capsys.readouterr().out
+    assert "DROP CONSTRAINT fk_passage_embeddings_ws_job_passage" in down_sql
+    assert "DROP CONSTRAINT fk_source_passages_ws_job_sv_src_app" in down_sql
+    assert "DROP CONSTRAINT fk_source_versions_ws_job_src_app" in down_sql
+    assert "ADD CONSTRAINT fk_passage_embeddings_ws_job_passage" in down_sql
 
 
 def test_embedding_repository_enforces_redacted_only_and_atomic_publish(monkeypatch):

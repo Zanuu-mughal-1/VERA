@@ -57,6 +57,9 @@ class Source(B03Base):
         ),
         UniqueConstraint("workspace_id", "application_id", "kind", "source_key", name="uq_sources_ws_app_kind_key"),
         UniqueConstraint("workspace_id", "job_id", "id", name="uq_sources_ws_job_id"),
+        UniqueConstraint(
+            "workspace_id", "job_id", "id", "application_id", name="uq_sources_ws_job_id_app"
+        ),
         UniqueConstraint("workspace_id", "id", name="uq_sources_ws_id"),
         Index("ix_sources_ws_app_status", "workspace_id", "application_id", "status"),
         {"schema": "public"},
@@ -115,11 +118,30 @@ class SourceVersion(B03Base):
             name="fk_source_versions_ws_job_src",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["workspace_id", "job_id", "source_id", "application_id"],
+            [
+                "public.sources.workspace_id",
+                "public.sources.job_id",
+                "public.sources.id",
+                "public.sources.application_id",
+            ],
+            name="fk_source_versions_ws_job_src_app",
+            ondelete="RESTRICT",
+        ),
         UniqueConstraint("workspace_id", "source_id", "version", name="uq_source_versions_ws_src_ver"),
         UniqueConstraint(
             "workspace_id", "source_id", "content_sha256", name="uq_source_versions_ws_src_sha"
         ),
         UniqueConstraint("workspace_id", "job_id", "id", name="uq_source_versions_ws_job_id"),
+        UniqueConstraint(
+            "workspace_id",
+            "job_id",
+            "id",
+            "source_id",
+            "application_id",
+            name="uq_source_versions_ws_job_id_src_app",
+        ),
         UniqueConstraint("workspace_id", "id", name="uq_source_versions_ws_id"),
         {"schema": "public"},
     )
@@ -192,6 +214,27 @@ class SourcePassage(B03Base):
             ],
             name="fk_source_passages_ws_job_sv",
             ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "job_id", "source_version_id", "source_id", "application_id"],
+            [
+                "public.source_versions.workspace_id",
+                "public.source_versions.job_id",
+                "public.source_versions.id",
+                "public.source_versions.source_id",
+                "public.source_versions.application_id",
+            ],
+            name="fk_source_passages_ws_job_sv_src_app",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "workspace_id",
+            "job_id",
+            "id",
+            "source_id",
+            "source_version_id",
+            "application_id",
+            name="uq_source_passages_ws_job_id_src_sv_app",
         ),
         UniqueConstraint(
             "workspace_id",
@@ -336,8 +379,22 @@ class PassageEmbedding(B04Base):
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
-            ["workspace_id", "job_id", "passage_id"],
-            ["public.source_passages.workspace_id", "public.source_passages.job_id", "public.source_passages.id"],
+            [
+                "workspace_id",
+                "job_id",
+                "passage_id",
+                "source_id",
+                "source_version_id",
+                "application_id",
+            ],
+            [
+                "public.source_passages.workspace_id",
+                "public.source_passages.job_id",
+                "public.source_passages.id",
+                "public.source_passages.source_id",
+                "public.source_passages.source_version_id",
+                "public.source_passages.application_id",
+            ],
             name="fk_passage_embeddings_ws_job_passage",
             ondelete="CASCADE",
         ),
