@@ -81,6 +81,8 @@ class SourceIngestionResult:
     page_count: Optional[int]
     passage_count: int
     created: bool
+    retrieval_index_status: str = "disabled"
+    retrieval_index_error: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -308,6 +310,14 @@ def register_and_ingest_source(
                 {"ws_id": workspace_id, "sv_id": sv_id},
             ).scalar_one()
         )
+        retrieval_index_status, retrieval_index_error = _index_application_after_ingest(
+            conn,
+            settings=settings,
+            workspace_id=workspace_id,
+            application_id=application_id,
+            processing_state=str(existing_sv[2]),
+            passage_count=p_count,
+        )
         return SourceIngestionResult(
             source_id=source_id,
             source_version_id=sv_id,
@@ -323,6 +333,8 @@ def register_and_ingest_source(
             page_count=existing_sv[4],
             passage_count=p_count,
             created=False,
+            retrieval_index_status=retrieval_index_status,
+            retrieval_index_error=retrieval_index_error,
         )
 
     max_ver = conn.execute(
@@ -480,6 +492,15 @@ def register_and_ingest_source(
             },
         )
 
+        retrieval_index_status, retrieval_index_error = _index_application_after_ingest(
+            conn,
+            settings=settings,
+            workspace_id=workspace_id,
+            application_id=application_id,
+            processing_state=final_state,
+            passage_count=len(chunks),
+        )
+
         return SourceIngestionResult(
             source_id=source_id,
             source_version_id=sv_id,
@@ -495,6 +516,8 @@ def register_and_ingest_source(
             page_count=prep.page_count,
             passage_count=len(chunks),
             created=True,
+            retrieval_index_status=retrieval_index_status,
+            retrieval_index_error=retrieval_index_error,
         )
     except Exception:
         if obj_created:
@@ -503,6 +526,46 @@ def register_and_ingest_source(
             except Exception:
                 pass
         raise
+
+
+def _index_application_after_ingest(
+    conn: Any,
+    *,
+    settings: Settings,
+    workspace_id: uuid.UUID,
+    application_id: uuid.UUID,
+    processing_state: str,
+    passage_count: int,
+) -> tuple[str, Optional[str]]:
+    """Best-effort index the current redacted application snapshot after B03 ingestion.
+
+    B03 owns the outer transaction. The embedding repository uses a savepoint,
+    so indexing/provider errors leave source ingestion usable and a repeated
+    idempotent ingestion request can retry the index operation.
+    """
+    if not settings.retrieval_enabled:
+        return "disabled", None
+    if processing_state != "chunked" or passage_count <= 0:
+        return "not_eligible", None
+
+    try:
+        from app.retrieval.embeddings import get_embedding_client
+        from app.storage.embeddings import index_application_passages
+
+        # The repository has its own publication savepoint. This outer
+        # savepoint also contains failures during its lock/read phase, so a
+        # database error cannot leave the caller's B03 transaction aborted.
+        with conn.begin_nested():
+            result = index_application_passages(
+                conn,
+                workspace_id=workspace_id,
+                application_id=application_id,
+                embedding_client=get_embedding_client(settings),
+            )
+    except Exception as exc:
+        # Do not expose provider messages or passage data in API responses.
+        return "retry_required", type(exc).__name__
+    return ("indexed" if result.activated else "pending"), None
 
 
 def reindex_source_version(
