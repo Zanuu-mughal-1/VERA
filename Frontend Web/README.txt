@@ -23,9 +23,9 @@ stylesheets. Keep relative paths intact. Original class names are generated.
 The standalone files are independent of VERA. No GitHub project is needed.
 
 Scope and provenance
-This is a static adaptation of public pages from https://www.metaview.ai/
+This is a static adaptation of public pages from a third-party website
 with locally written interaction code. It retains third-party public markup,
-styles, copy, logos, photographs and typefaces. Metaview and its suppliers
+styles, copy, logos, photographs and typefaces. The original publisher and its suppliers
 retain their respective rights. No rights to republish or use their branding
 are included. Replace these materials or obtain permission before deployment.
 The directory searches local pages. The details folder contains title previews, not full articles. Account actions, job applications and downloads are simulated or unavailable. Other external sites and some remote assets remain.
