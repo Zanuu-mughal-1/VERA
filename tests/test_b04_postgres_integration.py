@@ -85,8 +85,8 @@ def b04_pg_world(tmp_path):
                 )
             ).scalar_one_or_none()
             revision = conn.execute(text("SELECT version_num FROM public.alembic_version")).scalar_one_or_none()
-            if vector_schema != "public" or revision != "0004_b04_retrieval":
-                pytest.skip("vera_test must already have public.vector and revision 0004_b04_retrieval")
+            if vector_schema != "public" or revision != "0005_b04_relationship_integrity":
+                pytest.skip("vera_test must already have public.vector and revision 0005_b04_relationship_integrity")
 
         try:
             with admin_engine.begin() as conn:
@@ -494,6 +494,87 @@ def test_pg_b04_lexical_vector_hybrid_and_scope_isolation(b04_pg_world):
                 application_ids=[world.other_workspace_app_id],
                 user_id=world.actor_id,
             )
+
+
+@pytest.mark.pg
+def test_pg_b04_vector_rejects_embedding_pointing_to_another_application_passage(b04_pg_world):
+    from app.db.session import bind_rls_context
+    from app.retrieval.embeddings import DeterministicFakeEmbeddingClient
+    from app.retrieval.scope import resolve_authorized_retrieval_scope
+    from app.retrieval.safety import format_pgvector_literal
+    from app.retrieval.vector import search_vector_postgres
+
+    world = b04_pg_world
+    client = DeterministicFakeEmbeddingClient()
+
+    with world.app_engine.begin() as conn:
+        bind_rls_context(conn, user_id=world.actor_id, workspace_id=world.workspace_id)
+        scope = resolve_authorized_retrieval_scope(
+            conn,
+            workspace_id=world.workspace_id,
+            job_id=world.job_id,
+            application_ids=[world.app_id],
+            user_id=world.actor_id,
+        )
+        assert scope.source_ids == (world.active_source_id,)
+        assert len(scope.source_version_ids) == 1
+
+        other_passage = conn.execute(
+            text(
+                "SELECT id, source_id, source_version_id, application_id, redacted_text, text_sha256 "
+                "FROM public.source_passages "
+                "WHERE workspace_id = :ws AND job_id = :job AND application_id = :app "
+                "AND source_id = :source ORDER BY passage_index LIMIT 1"
+            ),
+            {
+                "ws": world.workspace_id,
+                "job": world.job_id,
+                "app": world.second_app_id,
+                "source": world.second_source_id,
+            },
+        ).one()
+        assert other_passage[3] == world.second_app_id
+        other_text = str(other_passage[4])
+        vec_literal = format_pgvector_literal(client.embed_query(other_text), expected_dim=384)
+
+        # This row deliberately claims Application A's source/version/application
+        # while pointing to Application B's passage. The composite FK must reject it.
+        with pytest.raises(IntegrityError) as mismatch_error:
+            with conn.begin_nested():
+                conn.execute(
+                    text(
+                        "INSERT INTO public.passage_embeddings ("
+                        "workspace_id, job_id, source_id, source_version_id, application_id, passage_id, "
+                        "embedding_model, embedding_dimensions, preprocessing_version, index_version, "
+                        "is_active, redacted_text_sha256, embedding) VALUES ("
+                        ":ws, :job, :source, :source_version, :app, :passage, :model, 384, "
+                        ":preprocessing, :index_version, true, :sha, CAST(:embedding AS public.vector(384)))"
+                    ),
+                    {
+                        "ws": world.workspace_id,
+                        "job": world.job_id,
+                        "source": world.active_source_id,
+                        "source_version": scope.source_version_ids[0],
+                        "app": world.app_id,
+                        "passage": other_passage[0],
+                        "model": client.model_name,
+                        "preprocessing": "b03.extract.v1+b03.redact.v1+b03.chunk.test",
+                        "index_version": world.index_version,
+                        "sha": other_passage[5],
+                        "embedding": vec_literal,
+                    },
+                )
+        assert mismatch_error.value.orig.diag.constraint_name == "fk_passage_embeddings_ws_job_passage"
+
+        hits = search_vector_postgres(
+            conn,
+            scope=scope,
+            query_vector=client.embed_query(other_text),
+            embedding_model=client.model_name,
+            index_version=world.index_version,
+        )
+        assert not any(hit.passage_id == other_passage[0] for hit in hits)
+        assert not any(hit.redacted_text == other_text for hit in hits)
 
 
 @pytest.mark.pg

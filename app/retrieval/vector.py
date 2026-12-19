@@ -126,14 +126,20 @@ def search_vector_postgres(
                   ON sp.workspace_id = pe.workspace_id
                  AND sp.job_id = pe.job_id
                  AND sp.id = pe.passage_id
+                 AND sp.source_id = pe.source_id
+                 AND sp.source_version_id = pe.source_version_id
+                 AND sp.application_id = pe.application_id
                 JOIN public.sources s
                   ON s.workspace_id = pe.workspace_id
                  AND s.job_id = pe.job_id
                  AND s.id = pe.source_id
+                 AND s.application_id = pe.application_id
                 JOIN public.source_versions sv
                   ON sv.workspace_id = pe.workspace_id
                  AND sv.job_id = pe.job_id
                  AND sv.id = pe.source_version_id
+                 AND sv.source_id = pe.source_id
+                 AND sv.application_id = pe.application_id
                 WHERE pe.workspace_id = :ws_id
                   AND pe.job_id = :job_id
                   AND pe.application_id = :app_id

@@ -450,6 +450,12 @@ def test_vector_search_applies_scope_prefilter_caps_at_12_and_checks_postgres_sq
     assert "pe.workspace_id = :ws_id" in sql_text
     assert "pe.job_id = :job_id" in sql_text
     assert "pe.application_id = :app_id" in sql_text
+    assert "sp.source_id = pe.source_id" in sql_text
+    assert "sp.source_version_id = pe.source_version_id" in sql_text
+    assert "sp.application_id = pe.application_id" in sql_text
+    assert "s.application_id = pe.application_id" in sql_text
+    assert "sv.source_id = pe.source_id" in sql_text
+    assert "sv.application_id = pe.application_id" in sql_text
     assert "pe.is_active IS TRUE" in sql_text
     assert "s.status = 'active'" in sql_text
     assert "s.is_withdrawn IS FALSE" in sql_text
