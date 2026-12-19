@@ -1,0 +1,32 @@
+/* Referrals-only motion. The colleague-experience section is intentionally excluded. */
+.c-cSpyMI.c-dFmsru .c-iRgxLx { overflow: hidden; }
+.c-cSpyMI.c-dFmsru .c-ktakle { width: 100%; }
+.c-cSpyMI.c-dFmsru .c-dpIGVk { width: 100%; height: 100%; pointer-events: none; }
+.c-cSpyMI.c-dFmsru .c-gtRzkJ { color: #287b56; background: rgba(255,255,255,.9); padding: 4px 6px; border-radius: 4px; }
+.c-cSpyMI.c-dFmsru .c-fhSlKf[data-referral-found] { box-shadow: 0 0 0 2px #6ab98e, 0 2px 8px rgba(13, 67, 39,.12); }
+.c-hIwDPo .c-fQNNPi > .referral-query { animation: none; }
+.c-hIwDPo .c-fQNNPi > .referral-caret { animation: none; display: inline-block; color: #164b3e; }
+.c-hIwDPo .c-fQNNPi[data-typing] > .referral-caret { animation: referral-blink .8s steps(1,end) infinite; }
+.c-hIwDPo .c-cDGbkc { animation: none; }
+.c-iUtRAT .c-hWikkG { transition: background-color .2s, box-shadow .2s; }
+.c-iUtRAT .c-hWikkG svg { transition: transform .25s ease; }
+.c-iUtRAT .c-hWikkG:is(:hover,:focus-visible) svg { transform: translateY(-3px); }
+@keyframes referral-blink { 50% { opacity: 0; } }
+@media (max-width: 799px) {
+  .c-cSpyMI.c-dFmsru .c-iRgxLx { height: 350px; }
+  .c-cSpyMI.c-dFmsru .c-ktakle { height: 100%; }
+  .c-cSpyMI.c-dFmsru .c-dftwQx { width: 220px; height: 220px; }
+  .c-cSpyMI.c-dFmsru .c-gtRzkJ { font-size: 10px; }
+}
+@media (max-width: 560px) {
+  .c-cSpyMI.c-dFmsru .c-iRgxLx { height: 455px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .c-hIwDPo .c-fQNNPi[data-typing] > .referral-caret { animation: none; }
+  .c-iUtRAT .c-hWikkG svg { transition: none; }
+  .c-iUtRAT .c-hWikkG:is(:hover,:focus-visible) svg { transform: none; }
+}
+
+/* Persistent network result: keep original connectors and candidates visible after entrance. */
+.c-hIwDPo .c-fwtypW .c-lgCuIH { opacity: 1; }
+.c-hIwDPo .c-EOHPU .c-hrzlnM { opacity: 1; transform: none; }

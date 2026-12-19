@@ -1,6 +1,25 @@
+/* Light editorial palette, scoped to the homepage AI teammate section. */
+#teammate {
+  background: linear-gradient(145deg, #ffffff 5%, #f3f8f5 58%, #e3efe8 100%);
+  color: #0a2119;
+}
 #teammate .c-cyMwhZ {
   left: 84%;
   top: 95%;
+  background: radial-gradient(circle, rgba(37, 139, 102, .08), transparent 68%);
+}
+#teammate .c-hVLYpT { color: #0a2119; }
+#teammate .c-kUjagh { color: #506b60; }
+#teammate .c-fVPGjV {
+  background: #0a2119;
+  color: #fff;
+  box-shadow: none;
+}
+#teammate .c-fVPGjV:hover { background: #145b43; }
+#teammate .c-fVPGjV:focus-visible { outline-color: #145b43; }
+#teammate .c-dCZMrc { color: #fff; }
+#teammate .c-dtpxir::before {
+  background: radial-gradient(circle, rgba(25, 114, 87, .13), transparent 70%);
 }
 #teammate .c-cuvwGH {
   --diameter: clamp(270px, 31vw, 373px);
@@ -18,6 +37,7 @@
 #teammate .orb {
   position: relative;
   overflow: hidden;
+  box-shadow: 0 22px 50px rgba(10, 49, 40, .15);
   background: radial-gradient(circle at 54% 57%, #39bde8, #095790 40%, #083c40 59%, #33b8ae 68%);
 }
 #teammate .orb canvas:active {cursor: grabbing}
@@ -28,6 +48,7 @@
   width: 42% !important;
   height: 54% !important;
   pointer-events: none;
+  filter: brightness(.56) saturate(1.2);
 }
 #search-log {
   position: absolute;
@@ -36,11 +57,11 @@
   width: min(366px, calc(50% - var(--diameter) / 2 - 36px));
   height: auto;
   font: 500 12.4px/18px "Onsite Mono", monospace;
-  color: #91a7a1;
+  color: #36584c;
 }
 #search-log p {margin: 0 0 10px; font: inherit; color: inherit}
-#search-log p:nth-child(even) {color: #718983}
-#search-log b {color: #42b394; font-weight: inherit}
+#search-log p:nth-child(even) {color: #48675b}
+#search-log b {color: #087351; font-weight: inherit}
 #search-log span {display: inline-block; white-space: pre}
 @media (min-width:769px) and (max-width:1100px) {
   #teammate .c-cuvwGH {justify-content: flex-end; padding-right: 5%}

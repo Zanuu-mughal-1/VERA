@@ -1,0 +1,7 @@
+/* Preserve the original Outreach hero and use only VERA's green gradient. */
+.c-grFaKT.c-iCHRIA {
+  background: linear-gradient(135deg, #071c14 0%, #123d2d 52%, #20634a 100%);
+}
+.c-grFaKT.c-iCHRIA > .c-htCYRz { display: none; }
+/* The transparent product artwork should sit on that gradient, not its old blurry background placeholder. */
+.c-grFaKT.c-iCHRIA .c-fJzznc img { background-image: none !important; }

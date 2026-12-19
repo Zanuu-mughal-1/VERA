@@ -1,0 +1,52 @@
+/* Trust Center: scoped editorial layout with the common VERA navigation and footer. */
+body { background: #fff; }
+.trust-main {
+  --trust-ink: #0a2119;
+  --trust-green: #087351;
+  --trust-muted: #4f6259;
+  --trust-rule: #dbe5df;
+  font-family: "Euclid Circular A", Arial, sans-serif;
+  color: var(--trust-ink);
+}
+.trust-container { width: min(100% - 96px, 1216px); margin-inline: auto; }
+.trust-hero { padding-block: clamp(56px, 6vw, 96px); background: linear-gradient(125deg, #fff 25%, #f0f6f2 100%); }
+.trust-hero-grid { display: grid; grid-template-columns: minmax(0, .87fr) minmax(0, 1.13fr); gap: clamp(40px, 6vw, 96px); align-items: center; }
+.trust-eyebrow { color: var(--trust-green); font-size: 14px; font-weight: 500; margin: 0 0 21px; }
+.trust-intro h1 { margin: 0; font-size: clamp(54px, 6vw, 88px); line-height: .99; font-weight: 500; letter-spacing: -.064em; }
+.trust-intro h1 span { color: var(--trust-green); }
+.trust-lead { font-size: clamp(20px, 1.8vw, 24px); line-height: 1.48; margin: 26px 0 28px; color: var(--trust-muted); max-width: 450px; }
+.trust-primary { display: inline-flex; align-items: center; gap: 18px; border-radius: 100px; background: var(--trust-ink); color: #fff; font-size: 16px; font-weight: 500; padding: 15px 24px; text-decoration: none; transition: background .2s; }
+.trust-primary:hover { background: #146046; color: #fff; }
+.trust-primary span { font-size: 19px; }
+.trust-note { font-size: 13px; line-height: 1.5; color: var(--trust-muted); margin: 24px 0 0; max-width: 380px; }
+.trust-photo { margin: 0; border-radius: 14px; background: #e2ebe5; overflow: hidden; box-shadow: 0 12px 36px rgba(17,74,54,.10); }
+.trust-photo img { display: block; width: 100%; height: auto; aspect-ratio: 3/2; object-fit: cover; object-position: center 48%; }
+.trust-documents { padding-block: clamp(56px, 7vw, 100px); display: grid; grid-template-columns: minmax(0,.82fr) minmax(0,1.18fr); align-items: start; gap: clamp(36px, 6vw, 96px); scroll-margin-top: 95px; }
+.trust-main h2 { font-weight: 500; font-size: clamp(32px, 3.3vw, 46px); line-height: 1.10; letter-spacing: -.045em; margin: 0; }
+.trust-section-intro p { margin: 20px 0 0; font-size: 17px; line-height: 1.6; color: var(--trust-muted); max-width: 380px; }
+.trust-document-list { border-top: 1px solid var(--trust-rule); }
+.trust-document { display: flex; gap: 22px; justify-content: space-between; align-items: center; padding: 23px 0; border-bottom: 1px solid var(--trust-rule); text-decoration: none; color: inherit; }
+.trust-document h3 { font-size: 22px; line-height: 1.25; letter-spacing: -.025em; font-weight: 500; margin: 0 0 6px; }
+.trust-document p { font-size: 15px; color: var(--trust-muted); line-height: 1.5; margin: 0; }
+.trust-arrow { flex: 0 0 39px; height: 39px; border: 1px solid var(--trust-rule); border-radius: 50%; display: grid; place-items: center; font-size: 21px; color: var(--trust-green); transition: background .2s, color .2s, border-color .2s; }
+.trust-document:hover h3 { color: var(--trust-green); }
+.trust-document:hover .trust-arrow { background: var(--trust-green); border-color: var(--trust-green); color: #fff; }
+.trust-faq { padding-block: clamp(48px, 6vw, 80px); background: #f3f7f4; border-top: 1px solid #e5ede7; }
+.trust-faq-grid { display: grid; grid-template-columns: minmax(0,.82fr) minmax(0,1.18fr); gap: clamp(36px, 6vw, 96px); align-items: start; }
+.trust-questions { border-top: 1px solid var(--trust-rule); }
+.trust-questions details { border-bottom: 1px solid var(--trust-rule); }
+.trust-questions summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 19px 0; font-size: 19px; line-height: 1.35; font-weight: 500; }
+.trust-questions summary::-webkit-details-marker { display: none; }
+.trust-questions summary::after { content: "+"; color: var(--trust-green); font-size: 24px; flex-shrink: 0; font-weight: 400; }
+.trust-questions details[open] summary::after { content: "−"; }
+.trust-questions details p { margin: 0 30px 20px 0; color: var(--trust-muted); font-size: 16px; line-height: 1.55; }
+.trust-main a:focus-visible, .trust-main summary:focus-visible { outline: 2px solid var(--trust-green); outline-offset: 4px; }
+@media(max-width: 800px) {
+  .trust-container { width: calc(100% - 48px); }
+  .trust-hero-grid, .trust-documents, .trust-faq-grid { grid-template-columns: minmax(0,1fr); gap: 30px; }
+  .trust-lead { margin: 20px 0 24px; }
+  .trust-intro h1 { font-size: clamp(46px, 10vw, 68px); }
+  .trust-note { margin-top: 18px; }
+  .trust-photo img { aspect-ratio: 3/2; }
+  .trust-document h3 { font-size: 20px; }
+}

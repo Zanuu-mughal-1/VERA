@@ -38,7 +38,7 @@ header.vn-open {
 .vn-feature {background:#f2f2f2;padding:32px 23px}
 .vn-feature a {display:block;width:min(220px,100%);font-size:14px;line-height:20px}
 .vn-lime {aspect-ratio:2;border-radius:6px;margin-bottom:4px;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.vn-lime {background:radial-gradient(#e3ffa7,#c0fd00);font:bold 15px monospace;color:#000;gap:4px}
+.vn-lime {background:linear-gradient(135deg,#e6f8ef 0%,#a7e6c8 100%);font:bold 15px monospace;color:#09251b;gap:4px}
 .vn-lime em {font:400 15px "Euclid Circular A",sans-serif}
 .vn-lime img {width:60px}
 
