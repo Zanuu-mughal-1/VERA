@@ -76,3 +76,16 @@ html,body{max-width:100%;overflow-x:clip}header a[aria-label="Vera AI home"] svg
   .alden-preview .ap-list{transition:transform .25s ease}
   .alden-preview:is(:hover,:focus-visible) .ap-list{transform:translateY(-3px)}
 }
+
+/* Shared sourcing announcement */
+.c-gjyPCJ .c-jqESiH, .c-gjyPCJ .c-drYXoG {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+}
+.c-gjyPCJ .c-eMvzsj { text-wrap: balance; }
+@media (max-width: 640px) {
+  .c-gjyPCJ .c-jqESiH { width: 100%; padding-inline: 0; }
+  .c-gjyPCJ .c-drYXoG { padding-inline: 12px; }
+}
