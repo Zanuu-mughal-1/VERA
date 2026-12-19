@@ -2,6 +2,14 @@
 
 from __future__ import annotations
 
+from app.storage.embeddings import (
+    EmbeddingIndexResult,
+    UnredactedEmbeddingError,
+    assert_safe_redacted_passage_text,
+    format_pgvector_literal,
+    index_application_passages,
+)
+from app.storage.models import B04Base, PassageEmbedding, PgVectorType
 from app.storage.models import B03Base, Source, SourcePassage, SourcePurgeTask, SourceVersion
 from app.storage.object_store import (
     SourceImmutabilityError,
@@ -28,4 +36,12 @@ __all__ = [
     "write_immutable_source_object",
     "read_verified_source_object",
     "purge_source_object",
+    "B04Base",
+    "EmbeddingIndexResult",
+    "PassageEmbedding",
+    "PgVectorType",
+    "UnredactedEmbeddingError",
+    "assert_safe_redacted_passage_text",
+    "format_pgvector_literal",
+    "index_application_passages",
 ]

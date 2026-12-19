@@ -81,3 +81,185 @@ def test_alembic_0004_offline_upgrade_and_downgrade_sql(capsys):
     assert "DROP TABLE public.passage_embeddings" in down_sql
     assert "DROP INDEX" in down_sql
     assert "DROP COLUMN tsv" in down_sql
+
+
+def test_embedding_repository_enforces_redacted_only_and_atomic_publish(monkeypatch):
+    from app.retrieval.embeddings import DeterministicFakeEmbeddingClient
+    from app.storage.embeddings import (
+        UnredactedEmbeddingError,
+        assert_safe_redacted_passage_text,
+        format_pgvector_literal,
+        index_application_passages,
+    )
+
+    with pytest.raises(UnredactedEmbeddingError):
+        assert_safe_redacted_passage_text("Reach me at candidate@example.com for details")
+    with pytest.raises(UnredactedEmbeddingError):
+        assert_safe_redacted_passage_text("mailto:secret@example.com")
+    assert_safe_redacted_passage_text("[REDACTED] operated Kafka consumers at [EMAIL].")
+
+    lit = format_pgvector_literal([0.1, -0.2, 0.3], expected_dim=3)
+    assert lit == "[0.1,-0.2,0.3]"
+
+    ws_id = uuid.uuid4()
+    job_id = uuid.uuid4()
+    app_id = uuid.uuid4()
+    src_id = uuid.uuid4()
+    sv_id = uuid.uuid4()
+    pas_id = uuid.uuid4()
+    pas_id_2 = uuid.uuid4()
+    pas_txt = "Operated Kafka consumers with dead-letter recovery in production."
+    pas_sha = hashlib.sha256(pas_txt.encode("utf-8")).hexdigest()
+    pas_txt_2 = "Maintained Kafka monitoring and alerting for production consumers."
+    pas_sha_2 = hashlib.sha256(pas_txt_2.encode("utf-8")).hexdigest()
+
+    class _FakeRes:
+        def __init__(self, rows=None):
+            self._rows = list(rows or [])
+
+        def all(self):
+            return list(self._rows)
+
+    class _FakeConn:
+        def __init__(self):
+            self.rows = {}
+            self.queries = []
+            self.insert_count = 0
+            self.fail_insert_at = None
+            self.fail_activation = False
+
+        @contextmanager
+        def begin_nested(self):
+            snapshot = deepcopy(self.rows)
+            try:
+                yield
+            except Exception:
+                self.rows = snapshot
+                raise
+
+        def execute(self, stmt, params=None):
+            sql = " ".join(str(stmt).split())
+            p = dict(params or {})
+            self.queries.append((sql, p))
+            if "pg_advisory_xact_lock" in sql:
+                return _FakeRes([])
+            if sql.startswith("SELECT sp.id") and "FROM public.source_passages sp" in sql and "JOIN public.sources s" in sql:
+                return _FakeRes(
+                    [
+                        (
+                            pas_id,
+                            job_id,
+                            src_id,
+                            sv_id,
+                            pas_txt,
+                            pas_sha,
+                            "b03.extract.v1",
+                            "b03.redact.v1",
+                            "b03.chunk.v1",
+                        ),
+                        (
+                            pas_id_2,
+                            job_id,
+                            src_id,
+                            sv_id,
+                            pas_txt_2,
+                            pas_sha_2,
+                            "b03.extract.v1",
+                            "b03.redact.v1",
+                            "b03.chunk.v1",
+                        ),
+                    ]
+                )
+            if sql.startswith("INSERT INTO public.passage_embeddings"):
+                self.insert_count += 1
+                key = (p["ws_id"], p["pas_id"], p["model"], p["prep_ver"], p["idx_ver"])
+                self.rows[key] = {
+                    "is_active": False,
+                    "emb": p["emb"],
+                    "passage_id": p["pas_id"],
+                    "prep_ver": p["prep_ver"],
+                }
+                if self.insert_count == self.fail_insert_at:
+                    raise RuntimeError("database insert failed")
+                return _FakeRes()
+            if sql.startswith("UPDATE public.passage_embeddings SET is_active = false"):
+                for k, v in self.rows.items():
+                    if k[0] == p["ws_id"] and k[2] == p["model"]:
+                        v["is_active"] = False
+                return _FakeRes()
+            if "UPDATE public.passage_embeddings" in sql and "SET is_active = true" in sql:
+                for k, v in self.rows.items():
+                    if v.get("prep_ver") is not None and v.get("prep_ver") not in {"old.prep", "previous.prep"}:
+                        v["is_active"] = True
+                if self.fail_activation:
+                    raise RuntimeError("database activation failed")
+                return _FakeRes()
+            raise AssertionError(f"Unexpected SQL: {sql}")
+
+    conn = _FakeConn()
+    client = DeterministicFakeEmbeddingClient(dimensions=384, model_name="fake-b04-384")
+    old_key = (ws_id, uuid.uuid4(), client.model_name, "old.prep", "b04.idx.old")
+    conn.rows[old_key] = {"is_active": True, "emb": "old-vector"}
+    same_index_old_prep_key = (ws_id, pas_id, client.model_name, "previous.prep", "b04.idx.v1")
+    conn.rows[same_index_old_prep_key] = {
+        "is_active": True,
+        "emb": "stale-vector",
+        "passage_id": pas_id,
+        "prep_ver": "previous.prep",
+    }
+    res = index_application_passages(
+        conn,
+        workspace_id=ws_id,
+        application_id=app_id,
+        embedding_client=client,
+        index_version="b04.idx.v1",
+        activate=True,
+    )
+    assert res.indexed_count == 2
+    assert res.activated is True
+    assert conn.rows[old_key]["is_active"] is False
+    assert conn.rows[same_index_old_prep_key]["is_active"] is False
+    active_before_failures = deepcopy(conn.rows)
+    assert sum(row["is_active"] for row in conn.rows.values()) == 2
+
+    # If embedding provider fails mid-publish, existing active index remains active (no partial flip)
+    class _BoomClient(DeterministicFakeEmbeddingClient):
+        def embed_texts(self, texts):
+            raise RuntimeError("provider down")
+
+    with pytest.raises(RuntimeError):
+        index_application_passages(
+            conn,
+            workspace_id=ws_id,
+            application_id=app_id,
+            embedding_client=_BoomClient(dimensions=384),
+            index_version="b04.idx.v2",
+            activate=True,
+        )
+    assert conn.rows == active_before_failures
+
+    # A database failure after one insert rolls the savepoint back to the prior index.
+    conn.insert_count = 0
+    conn.fail_insert_at = 2
+    with pytest.raises(RuntimeError, match="database insert failed"):
+        index_application_passages(
+            conn,
+            workspace_id=ws_id,
+            application_id=app_id,
+            embedding_client=client,
+            index_version="b04.idx.v3",
+        )
+    assert conn.rows == active_before_failures
+
+    # Failure after switching flags also restores the old active state.
+    conn.fail_insert_at = None
+    conn.fail_activation = True
+    with pytest.raises(RuntimeError, match="database activation failed"):
+        index_application_passages(
+            conn,
+            workspace_id=ws_id,
+            application_id=app_id,
+            embedding_client=client,
+            index_version="b04.idx.v4",
+        )
+    assert conn.rows == active_before_failures
