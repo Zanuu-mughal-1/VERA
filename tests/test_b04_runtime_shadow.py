@@ -105,9 +105,12 @@ def test_worker_executes_postgres_shadow_and_persists_separate_trace(monkeypatch
     assert payload is not None
 
 
-def test_worker_shadow_failure_does_not_break_official_persistence(monkeypatch):
+def test_worker_shadow_failure_does_not_break_official_persistence(monkeypatch, capsys):
+    """Check B04 shadow error handling only; legacy pipeline errors remain B01-owned."""
+    private_detail = "synthetic shadow provider secret and SQL detail"
+
     def fail_trace(*args, **kwargs):
-        raise RuntimeError("database details must not be persisted")
+        raise RuntimeError(private_detail)
 
     persistence, pipeline_result, captured, _, committed = _patch_worker_basics(
         monkeypatch, trace_runner=fail_trace
@@ -122,6 +125,11 @@ def test_worker_shadow_failure_does_not_break_official_persistence(monkeypatch):
     assert captured["result"] is pipeline_result
     trace_record = captured["config_snapshot"]["retrieval_shadow_trace"]
     assert trace_record == {"status": "failed", "error_type": "RuntimeError"}
+    output = capsys.readouterr()
+    assert private_detail not in repr(trace_record)
+    assert private_detail not in output.out
+    assert private_detail not in output.err
+    assert "Traceback" not in output.err
 
 
 def test_worker_disabled_shadow_does_not_open_database_connection(monkeypatch):

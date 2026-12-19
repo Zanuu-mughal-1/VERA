@@ -280,39 +280,6 @@ def test_b04_mixed_authorized_and_unauthorized_apps_fail_before_ranking():
     assert not any("FROM public.sources" in q or "source_passages" in q or "passage_embeddings" in q for q in conn.queries)
 
 
-def test_b04_pipeline_errors_do_not_expose_exception_text_or_tracebacks(monkeypatch, capsys):
-    from types import SimpleNamespace
-
-    from app import pipeline
-
-    private_detail = "SYNTHETIC_PRIVATE_PASSAGE_AND_LOCAL_PATH"
-    monkeypatch.setattr(
-        pipeline,
-        "analyze_jd",
-        lambda _text: (_ for _ in ()).throw(RuntimeError(private_detail)),
-    )
-    failed_job = pipeline.run("synthetic role", [], jd_is_text=True)
-    assert failed_job.errors == ["Job description analysis failed."]
-
-    monkeypatch.setattr(pipeline, "analyze_jd", lambda _text: SimpleNamespace())
-    monkeypatch.setattr(
-        pipeline,
-        "process_candidate",
-        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError(private_detail)),
-    )
-    failed_candidate = pipeline.run(
-        "synthetic role",
-        ["synthetic-private-resume.pdf"],
-        jd_is_text=True,
-    )
-    captured = capsys.readouterr()
-    assert failed_candidate.failed[0].error == "Candidate processing failed (RuntimeError)."
-    assert private_detail not in repr(failed_candidate.errors)
-    assert private_detail not in captured.out
-    assert private_detail not in captured.err
-    assert "Traceback" not in captured.err
-
-
 def test_b04_migration_0004_enforces_rls_active_sources_and_purge_deletes_embeddings():
     mig_text = (ROOT / "alembic" / "versions" / "0004_b04_retrieval.py").read_text(encoding="utf-8")
     assert "ALTER TABLE public.passage_embeddings ENABLE ROW LEVEL SECURITY;" in mig_text
@@ -496,8 +463,8 @@ def test_b04_test_suite_uses_admin_url_for_alembic_version_and_preserves_vera_ap
 
 
 @pytest.mark.pg
-def test_pg_b04_0004_rls_and_purge_if_pgvector_installed():
-    """Verify real PostgreSQL 0004 RLS and least-privilege isolation using admin role for Alembic metadata."""
+def test_pg_b04_0005_rls_relationships_and_purge_if_pgvector_installed():
+    """Verify PostgreSQL B04 RLS and least-privilege isolation using the admin role for Alembic metadata."""
     from urllib.parse import urlparse
     from sqlalchemy import create_engine, text as sa_text
 
@@ -537,8 +504,8 @@ def test_pg_b04_0004_rls_and_purge_if_pgvector_installed():
                 )
 
             rev = admin_conn.execute(sa_text("SELECT version_num FROM public.alembic_version")).scalar()
-            if rev != "0004_b04_retrieval":
-                pytest.skip(f"vera_test at {rev}; expected 0004_b04_retrieval for live PG B04 test")
+            if rev != "0005_b04_relationship_integrity":
+                pytest.skip(f"vera_test at {rev}; expected 0005_b04_relationship_integrity for live PG B04 test")
 
             owner, rls_on = admin_conn.execute(
                 sa_text(
