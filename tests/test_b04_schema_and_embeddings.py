@@ -48,3 +48,36 @@ def test_b04_metadata_preserves_b02_and_b03_tables():
     assert {"embedding_model", "embedding_dimensions", "preprocessing_version", "index_version", "is_active"} <= cols
     for banned in ("raw_resume", "raw_text", "redacted_text", "email", "phone", "raw_contact"):
         assert banned not in cols
+
+
+def test_alembic_0004_offline_upgrade_and_downgrade_sql(capsys):
+    from alembic import command
+    from alembic.config import Config
+
+    assert MIGRATION_0004.exists()
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option(
+        "sqlalchemy.url",
+        "postgresql+psycopg://vera_migrator:offline@localhost:5432/vera_dev",
+    )
+    command.upgrade(cfg, "0003_b03_data_foundation:0004_b04_retrieval", sql=True)
+    up_sql = capsys.readouterr().out
+    assert "ADD COLUMN tsv tsvector GENERATED ALWAYS AS" in up_sql
+    assert "COALESCE(section_title, '')" in up_sql
+    assert "pg_catalog.coalesce" not in up_sql.lower()
+    assert "section_name" not in up_sql
+    assert "ix_source_passages_tsv" in up_sql
+    assert "CREATE TABLE public.passage_embeddings" in up_sql
+    assert "public.vector(384)" in up_sql
+    assert "public.vector_cosine_ops" in up_sql
+    assert "extensions.vector" not in up_sql
+    assert "ix_passage_embeddings_hnsw_cosine" in up_sql
+    assert "FORCE ROW LEVEL SECURITY" in up_sql
+    assert "DELETE FROM public.passage_embeddings" in up_sql
+    assert "pe_app_select" in up_sql
+
+    command.downgrade(cfg, "0004_b04_retrieval:0003_b03_data_foundation", sql=True)
+    down_sql = capsys.readouterr().out
+    assert "DROP TABLE public.passage_embeddings" in down_sql
+    assert "DROP INDEX" in down_sql
+    assert "DROP COLUMN tsv" in down_sql
