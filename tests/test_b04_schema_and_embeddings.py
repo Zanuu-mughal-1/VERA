@@ -263,3 +263,53 @@ def test_embedding_repository_enforces_redacted_only_and_atomic_publish(monkeypa
             index_version="b04.idx.v4",
         )
     assert conn.rows == active_before_failures
+
+
+def test_b04_sql_queries_match_actual_b03_columns():
+    from app.storage.models import B03Base, B04Base, PgVectorType
+
+    sp_cols = set(B03Base.metadata.tables["public.source_passages"].columns.keys()) | {"tsv"}
+    sv_cols = set(B03Base.metadata.tables["public.source_versions"].columns.keys())
+    s_cols = set(B03Base.metadata.tables["public.sources"].columns.keys())
+    pe_cols = set(B04Base.metadata.tables["public.passage_embeddings"].columns.keys())
+
+    assert PgVectorType(384).get_col_spec() == "public.vector(384)"
+
+    # Guard specifically against previously observed B03 column mismatches
+    assert "section_title" in sp_cols and "section_name" not in sp_cols
+    assert "text_sha256" in sp_cols and "redacted_text_sha256" not in sp_cols
+    assert "version" in sv_cols and "is_current" not in sv_cols
+    assert "current_version" in s_cols
+
+    sql_bearing_files = [
+        MIGRATION_0004,
+        SQL_PGVECTOR_DBA,
+        ROOT / "app" / "storage" / "embeddings.py",
+        ROOT / "app" / "retrieval" / "scope.py",
+        ROOT / "app" / "retrieval" / "lexical.py",
+        ROOT / "app" / "retrieval" / "vector.py",
+    ]
+    alias_map = {"sp": sp_cols, "sv": sv_cols, "s": s_cols, "pe": pe_cols}
+    invalid_schema_qual_re = re.compile(r"\bpg_catalog\s*\.\s*(coalesce|nullif|greatest|least)\s*\(", re.I)
+
+    for path in sql_bearing_files:
+        src = path.read_text(encoding="utf-8")
+        assert not invalid_schema_qual_re.search(src), f"Invalid pg_catalog keyword qualification in {path}"
+        assert "extensions.vector" not in src, f"pgvector must live in public, not extensions ({path})"
+        assert "sv.is_current" not in src, f"Invalid sv.is_current column in {path}"
+        assert "sp.section_name" not in src, f"Invalid sp.section_name column in {path}"
+        assert "sp.redacted_text_sha256" not in src, f"Invalid sp.redacted_text_sha256 column in {path}"
+        if path == MIGRATION_0004:
+            assert "section_name" not in src, "Invalid section_name in 0004_b04_retrieval.py"
+            assert "public.vector(384)" in src
+            assert "public.vector_cosine_ops" in src
+            assert re.search(r"pg_catalog\.to_tsvector\(\s*'english'", src), "Generated tsv column must use immutable explicit 'english' regconfig"
+
+        # Validate SQL-aliased column references (sp.<col>, sv.<col>, s.<col>, pe.<col>) inside triple-quoted SQL blocks
+        for sql_block in re.findall(r'"""(.*?)"""', src, flags=re.DOTALL):
+            if not any(kw in sql_block for kw in ("SELECT ", "ALTER TABLE ", "CREATE TABLE ", "DELETE FROM ", "UPDATE ")):
+                continue
+            for alias, col in re.findall(r"\b(sp|sv|s|pe)\.([a-z_][a-z0-9_]*)\b", sql_block):
+                if col == "tsv" and path == MIGRATION_0004:
+                    continue
+                assert col in alias_map[alias], f"Unknown column {alias}.{col} in {path.name}"

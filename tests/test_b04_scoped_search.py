@@ -296,3 +296,162 @@ def test_lexical_search_expands_aliases_applies_scope_prefilter_and_caps_at_12()
     assert "s.is_withdrawn IS FALSE" in sql_text
     assert "ts_rank_cd" in sql_text
     assert sql_params["top_k"] == 12
+
+
+def test_vector_search_applies_scope_prefilter_caps_at_12_and_checks_postgres_sql():
+    from app.retrieval.embeddings import DeterministicFakeEmbeddingClient
+    from app.retrieval.vector import search_vector_memory, search_vector_postgres
+
+    ws_id = uuid.uuid4()
+    job_id = uuid.uuid4()
+    uid = uuid.uuid4()
+    app_id = uuid.uuid4()
+    other_app = uuid.uuid4()
+    src_active = uuid.uuid4()
+    src_withdrawn = uuid.uuid4()
+    sv_id = uuid.uuid4()
+
+    scope = RetrievalScope(
+        workspace_id=ws_id,
+        job_id=job_id,
+        job_version_id=None,
+        application_ids=(app_id,),
+        source_ids=(src_active,),
+        source_version_ids=(sv_id,),
+        actor_user_id=uid,
+        permission_revision=1,
+        is_restricted=False,
+    )
+    client = DeterministicFakeEmbeddingClient(dimensions=384)
+    qvec = client.embed_texts(["PostgreSQL replication and failover in production"]).vectors[0]
+
+    records = []
+    for idx in range(15):
+        txt = f"PostgreSQL replication streaming WAL standby #{idx}"
+        vec = client.embed_texts([txt]).vectors[0]
+        records.append(
+            {
+                "passage_id": uuid.uuid4(),
+                "workspace_id": ws_id,
+                "job_id": job_id,
+                "application_id": app_id,
+                "source_id": src_active,
+                "source_version_id": sv_id,
+                "passage_index": idx,
+                "section_name": "Experience",
+                "redacted_text": txt,
+                "embedding_model": client.model_name,
+                "index_version": "b04.idx.v1",
+                "is_active": True,
+                "status": "active",
+                "is_withdrawn": False,
+                "processing_state": "chunked",
+                "embedding": vec,
+            }
+        )
+    # Withdrawn source MUST be excluded before ranking
+    records.append(
+        {
+            "passage_id": uuid.uuid4(),
+            "workspace_id": ws_id,
+            "job_id": job_id,
+            "application_id": app_id,
+            "source_id": src_withdrawn,
+            "source_version_id": sv_id,
+            "passage_index": 50,
+            "section_name": "Experience",
+            "redacted_text": "PostgreSQL replication and failover in production",
+            "embedding_model": client.model_name,
+            "index_version": "b04.idx.v1",
+            "is_active": True,
+            "status": "active",
+            "is_withdrawn": True,
+            "processing_state": "chunked",
+            "embedding": qvec,
+        }
+    )
+    records.append(
+        {
+            "passage_id": uuid.uuid4(),
+            "workspace_id": ws_id,
+            "job_id": job_id,
+            "application_id": other_app,
+            "source_id": src_active,
+            "source_version_id": sv_id,
+            "passage_index": 51,
+            "section_name": "Experience",
+            "redacted_text": "PostgreSQL replication and failover in production",
+            "embedding_model": client.model_name,
+            "index_version": "b04.idx.v1",
+            "is_active": True,
+            "status": "active",
+            "is_withdrawn": False,
+            "processing_state": "chunked",
+            "embedding": qvec,
+        }
+    )
+
+    hits = search_vector_memory(
+        records,
+        scope=scope,
+        query_vector=qvec,
+        embedding_model=client.model_name,
+        index_version="b04.idx.v1",
+    )
+    assert len(hits) == 12
+    assert all(h.application_id == app_id for h in hits)
+    assert all(h.source_id == src_active for h in hits)
+    assert all(h.retriever == "vector" for h in hits)
+    assert [h.rank for h in hits] == list(range(1, 13))
+
+    recorded = []
+
+    class _PgVecConn:
+        def execute(self, stmt, params=None):
+            sql = " ".join(str(stmt).split())
+            recorded.append((sql, dict(params or {})))
+
+            class _R:
+                def all(self_inner):
+                    return [
+                        (
+                            records[0]["passage_id"],
+                            src_active,
+                            sv_id,
+                            app_id,
+                            0,
+                            records[0]["redacted_text"],
+                            "Experience",
+                            "experience",
+                            1,
+                            0,
+                            0,
+                            0,
+                            len(records[0]["redacted_text"]),
+                            "resume",
+                            1,
+                            "b03.chunk.v1",
+                            "a" * 64,
+                            0.88,
+                        )
+                    ]
+
+            return _R()
+
+    pg_hits = search_vector_postgres(
+        _PgVecConn(),
+        scope=scope,
+        query_vector=qvec,
+        embedding_model=client.model_name,
+        index_version="b04.idx.v1",
+    )
+    assert len(pg_hits) == 1
+    sql_text, sql_params = recorded[0]
+    assert "pe.workspace_id = :ws_id" in sql_text
+    assert "pe.job_id = :job_id" in sql_text
+    assert "pe.application_id = :app_id" in sql_text
+    assert "pe.is_active IS TRUE" in sql_text
+    assert "s.status = 'active'" in sql_text
+    assert "s.is_withdrawn IS FALSE" in sql_text
+    assert "<=>" in sql_text
+    assert sql_params["top_k"] == 12
