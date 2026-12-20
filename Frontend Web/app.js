@@ -1,3 +1,15 @@
+// Keep the homepage photo available when the remote image is unreachable.
+(() => {
+  const hero = document.querySelector('.vera-interview img[src^="https://images.pexels.com/"]');
+  if (!hero) return;
+  const useLocalPhoto = () => { hero.src = 'media/vera-interview.jpg'; };
+  if (hero.complete) {
+    if (!hero.naturalWidth) useLocalPhoto();
+  } else {
+    hero.addEventListener('error', useLocalPhoto, { once: true });
+  }
+})();
+
 const all=(q,root=document)=>Array.from(root.querySelectorAll(q));const one=(q,root=document)=>root.querySelector(q);const page=location.pathname.split("/").pop()||"index.html";const products=[["Sourcing","sourcing","Find candidates and plan outreach.","Search for candidates by role, skills and experience.","4291af41fdca35.webp"],["Application Review","application-review","Review applicants against your criteria.","Compare each application to the role and inspect the evidence for each match.","8b0af197c82814.webp"],["Screening","screening","Run consistent screening interviews.","Review answers to role-specific questions and decide who moves forward.","ca8001fead125a.webp"],["Notes","interview-notes","Keep the conversation in focus.","Turn interviews into structured notes for the hiring team.","005719aeb84e60.webp"],["Reports","reports","See patterns across interviews.","Explore your pipeline, identify delays and compare interview feedback.","vera-preview-56cf977e955c9e.svg"],["Alden AI Recruiter","alden","Meet Alden, your AI recruiter.","See why each candidate fits, review a draft and choose an interview time.",null]];document.addEventListener("keydown",e=>{if(e.altKey&&e.key.toLowerCase()==="m")location.href="directory.html"});all("button[aria-controls]").forEach(b=>{const pane=document.getElementById(b.getAttribute("aria-controls"));if(!pane||pane.getAttribute("role")!=="group")return;function update(open){b.setAttribute("aria-expanded",String(open));pane.hidden=!open;pane.setAttribute("aria-hidden",String(!open));pane.style.height=open?"auto":"0px";pane.style.overflow="hidden";const plus=one(".c-bkvMLW",b);if(plus)plus.style.transform=open?"rotate(0deg)":"rotate(90deg)"}b.onclick=()=>update(b.getAttribute("aria-expanded")!=="true")});const cards=all(".c-hGSDVX"),initial=cards.map(c=>c.innerHTML);function choose(i){const[label,slug,title,text,img]=products[i];all('button[aria-pressed][aria-label^="Show "]').forEach(b=>{const on=b.ariaLabel==="Show "+label;b.setAttribute("aria-pressed",String(on));b.dataset.localActive=String(on);if(!on)all('[class*="active-true"]',b).forEach(x=>{x.style.background="transparent";x.style.color="inherit"})});cards.forEach((card,n)=>{card.innerHTML=initial[n];if(!i)return;one("h3",card).textContent=title;one("p",card).textContent=text;const panel=one(".c-eaSNcw",card);if(panel){if(slug==="alden"){
   panel.classList.add("alden-panel");
   panel.innerHTML=aldenPreview();
