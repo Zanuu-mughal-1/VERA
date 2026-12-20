@@ -1,0 +1,22 @@
+#shell.live {display:block; min-height:100vh; background:var(--soft)}
+.live header {background:white; height:auto; min-height:68px; flex-wrap:wrap; padding:12px 4%}
+.live header img {display:block; width:109px; margin-right:16px}
+.live header select {max-width:240px}
+.live main {max-width:1100px}
+.live .actions {flex-wrap:wrap}
+.live .choice {display:flex; align-items:center}
+.live .choice input {width:auto}
+.live details {padding:16px 22px; border-top:1px solid var(--line)}
+.live summary {cursor:pointer; font-weight:500}
+.live [role=alert]:not(:empty) {padding:14px; margin-bottom:16px; color:#8c3225; background:#fff1eb; border-radius:10px}
+.live .row {overflow-wrap:anywhere}
+.live .row small {display:block}
+.live textarea {min-height:120px}
+.live .panel article p {margin:8px 0}
+.live .heading {flex-wrap:wrap; gap:12px}
+@media(max-width:760px){.live header a,.live header button {display:flex}.live header img {width:82px}.live header {gap:8px}.live .row {flex-wrap:wrap}}
+.live .bottom {overflow-wrap:anywhere; color:var(--sub); padding:18px 10px}
+.live blockquote {margin:6px 0 12px; color:var(--sub); padding-left:14px; border-left:2px solid var(--line)}
+.live .rail nav a {display:flex; gap:10px; align-items:center}
+@media(min-width:901px){.live .compact {display:none}}
+@media(max-width:900px){.live .rail {display:none}}

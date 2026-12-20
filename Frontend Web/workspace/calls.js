@@ -9,7 +9,7 @@ function createCalls({ic,link,btn,esc,popup,toast,modal,iconBtn}){
  return `<aside class="rail">
  <div class="brand"><a href="#home"><img src="media/vera-logo.svg" width="151" alt="VERA"></a>${iconBtn('menu','PanelLeft','Collapse sidebar')}</div>
  ${btn('workspace',`<b>${esc(company.slice(0,1))}</b><span>${esc(company)}<small>${plan?esc(plan)+' plan':demo?'Scale plan':esc(p.workspace)}</small></span>${ic('ChevronDown',15)}`,'org')}
- <nav>${items.map(x=>(x[0]==='templates'?'<label>Library</label>':'')+item(x)).join('')}
+ <nav><a href="workspace.html#analyze">${ic('FileText',17)}Quick review</a>${items.map(x=>(x[0]==='templates'?'<label>Library</label>':'')+item(x)).join('')}
  <details class="otherTools" ${more.some(x=>x[0]===section)?'open':''}><summary>${ic('Ellipsis',17)}More${ic('ChevronDown',14)}</summary>${more.map(item).join('')}</details></nav>
  ${btn('account',`<b>${esc(p.name==='Zain'&&demo?'PA':p.name.slice(0,2).toUpperCase())}</b><span>${p.name==='Zain'&&demo?'Priya Anand':esc(p.name)}<small>${p.name==='Zain'&&demo?'priya@xyz.co':esc(p.role)}</small></span>`,'rail-user')}
  </aside><button class="veil" data-act="menu" aria-label="Close sidebar"></button>`

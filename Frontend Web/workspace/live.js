@@ -1,0 +1,316 @@
+(() => {
+  'use strict';
+  if (new URLSearchParams(location.search).get('demo') === '1') return;
+
+  const shell = document.querySelector('#shell');
+  shell.classList.add('live');
+  const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+  const panel = (title, body) => `<section class="panel"><div class="panelhead"><h2>${esc(title)}</h2></div>${body}</section>`;
+  const heading = (title, note, action = '') => `<div class="heading"><div><h1>${esc(title)}</h1><p>${esc(note)}</p></div>${action}</div>`;
+  const link = (url, text) => `<a class="btn" href="${esc(url)}">${esc(text)}</a>`;
+  const submit = text => `<div class="actions"><button class="btn primary">${text}</button></div>`;
+  const lines = text => text.split('\n').map(s => s.trim()).filter(Boolean);
+  const base = '/api/v1';
+  let session, workspace, generation = 0, timer;
+
+  async function request(path, body, method = body ? 'POST' : 'GET') {
+    const headers = {};
+    if (path.startsWith(base + '/')) {
+      if (body) headers['X-CSRF-Token'] = session.csrf_token;
+      if (workspace && !path.startsWith(base + '/auth/')) {
+        headers['X-Workspace-Id'] = workspace.workspace_id;
+        headers['X-Expected-Permission-Revision'] = String(workspace.permission_revision);
+      }
+    }
+    if (body && !(body instanceof FormData)) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(body);
+    }
+    const response = await fetch(path, {method, headers, body, cache:'no-store'});
+    if (response.status === 401 && path.startsWith(base + '/')) {
+      location.replace('sign-in.html');
+      throw new Error('Please sign in again.');
+    }
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) {
+      throw new Error(data?.error?.message || data?.error || 'VERA could not process the request.');
+    }
+    return data;
+  }
+
+  function frame(workspaces = []) {
+    const choices = workspaces.map(w => `<option value="${esc(w.workspace_id)}" ${w === workspace ? 'selected' : ''}>${esc(w.name)} · ${esc(w.role)}</option>`).join('');
+    const menu = [['analyze','Mail','Quick review'], ['jobs','BriefcaseBusiness','Jobs'], ['team','Users','Team']];
+    const section = ['#team','#analyze'].includes(location.hash) ? location.hash.slice(1) : 'jobs';
+    const nav = menu.map(([key, icon, name]) =>
+      `<a href="#${key}" class="${key === section ? 'current' : ''}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">${veraIcons[icon]}</svg>${name}</a>`
+    ).join('');
+    shell.innerHTML = `<aside class="rail"><div class="brand"><a href="index.html"><img src="media/vera-logo.svg" alt="VERA"></a></div>
+      <nav>${nav}</nav><div class="bottom">${esc(session?.user.email || 'Guest review')}</div></aside>
+      <div class="work"><header><div class="actions compact"><a href="index.html"><img src="media/vera-logo.svg" alt="VERA"></a>
+      ${link('#analyze','Quick review')}${link('#jobs','Jobs')}${link('#team','Team')}</div><strong>${esc(workspace?.name || 'VERA')}</strong><div class="spacer"></div>
+      ${choices ? `<select aria-label="Workspace" id="workspace"><option disabled ${workspace ? '' : 'selected'}>Select workspace</option>${choices}</select>` : ''}
+      ${session ? '<button class="btn" id="logout">Sign out</button>' : link('sign-in.html','Sign in')}</header>
+      <main><div role="alert"></div><div id="view" aria-live="polite">Loading…</div></main></div>`;
+    return shell.querySelector('#view');
+  }
+
+  function uploadFields(quick) {
+    return `<label>Résumés · PDF or DOCX, 50 MB total
+      <input type="file" multiple accept=".pdf,.docx" name="resumes" ${quick ? '' : 'required'}></label>
+      ${quick ? '<label class="choice"><input type="checkbox" name="use_sample_resumes" value="true">Use sample résumés if no files are selected</label>' : ''}
+      <label>Evaluation provider<select name="provider"><option value="mock">Offline · mock</option>
+      <option value="openai">OpenAI</option><option value="anthropic">Anthropic</option></select><small>Cloud providers receive résumé and job content. Offline mode uses local rules.</small></label>
+      <label>Shortlist size<input type="number" min="3" max="50" name="top_n" value="10" required></label>
+      <label class="choice"><input type="checkbox" name="enrich" value="true">Check external portfolio and GitHub links</label>`;
+  }
+
+  function quickReview() {
+    return heading('Quick review','Outside workspace access controls. Use sample files for testing. Results are cached on this server.') +
+      panel('Job description', `<form id="quick">
+        <label>Paste the role and requirements<textarea name="jd_text" minlength="40" placeholder="Enter at least 40 characters or upload a job description"></textarea></label>
+        <div class="actions"><button type="button" class="btn" id="sample">Load sample job</button></div>
+        <label>Or upload a job description<input type="file" name="jd_file" accept=".pdf,.docx,.txt,.md"></label>
+        ${uploadFields(true)}${submit('Review résumés')}</form>`) + '<div id="results"></div>';
+  }
+
+  function results(data, quick) {
+    const candidates = data.candidates.map(c => {
+      const verdict = quick ? c.verdict?.headline : c.verdict;
+      const evidence = Object.values(c.matches || {}).map(m =>
+        `<p><strong>${esc(m.skill)}</strong> · ${esc(m.meta?.label || m.strength)} ${esc(m.source)}</p>
+         ${(m.evidence || []).map(e => `<blockquote>${esc(e.quote)} · ${esc(e.source)}</blockquote>`).join('')}`
+      ).join('');
+      const notes = quick ? ['strengths','gaps','questions'].map(k => c.verdict?.[k]?.length ?
+        `<h3>${esc(k)}</h3><ul>${c.verdict[k].map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '').join('') : '';
+      return `<details><summary>${esc(c.rank ?? '—')} · ${esc(c.display_name ?? c.candidate_label)} · ${esc(c.score ?? c.status)}</summary>
+        <p>${esc(verdict || c.error_code)}</p>${notes}${evidence}</details>`;
+    }).join('');
+    const downloads = quick ? [['ranking_csv','Rankings CSV'],['requirements_csv','Requirements CSV'],['json','JSON'], ...(data.has_excel ? [['xlsx','Excel']] : [])]
+      .map(([fmt,label]) => link('/api/export/' + encodeURIComponent(data.run_id) + '/' + fmt, label)).join('')
+      : '<button class="btn" id="export">Export JSON</button>';
+    const errors = (data.failed || []).map(f => `<article>${esc(f.name)} · ${esc(f.error)}</article>`).join('');
+    return panel(`${data.total_reviewed} reviewed`, `<div class="actions">${downloads}</div>${candidates}${errors}`);
+  }
+
+  async function jobs() {
+    const data = await request(base + '/jobs');
+    const rows = data.jobs.map(j => `<a class="row" href="#job/${esc(j.job_id)}"><strong>${esc(j.title)}</strong>
+      <span>${esc(j.status)} · v${esc(j.current_version)}</span></a>`).join('');
+    const canCreate = ['owner','admin','hiring_manager','recruiter'].includes(workspace.role);
+    return heading('Jobs', workspace.name, canCreate ? link('#new','Create job') : '') +
+      panel('Your jobs', rows || '<article>No jobs available in this workspace.</article>');
+  }
+
+  function newJob(job) {
+    const title = job ? 'New version' : 'Create job';
+    const note = job ? 'Enter the full role and requirements for this draft.' : 'A new job starts as a restricted draft.';
+    return heading(title, note) + panel('Job details', `<form id="new">
+      ${job ? `<input type="hidden" name="expected_version" value="${job.current_version}">` : ''}
+      <label>${job ? 'Role' : 'Job'} title<input required name="title" value="${esc(job?.title)}" maxlength="255"></label>
+      <label>Location<input name="location"></label>
+      <label>Responsibilities · one per line<textarea required name="responsibilities"></textarea></label>
+      <label>Required skills · one per line<textarea required name="skills"></textarea></label>
+      ${submit('Save draft')}</form>`);
+  }
+
+  async function jobDetail(id, cursor) {
+    const path = base + '/jobs/' + id;
+    const [job, page] = await Promise.all([request(path), request(path + '/applications' +
+      (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''))]);
+    const version = job.versions.find(v => v.version === job.current_version);
+    const writer = job.grant ? ['hiring_manager','job_recruiter'].includes(job.grant.job_role) :
+      !job.is_restricted && ['owner','admin','hiring_manager','recruiter'].includes(workspace.role);
+    const settings = writer ? `<details class="panel"><summary>Manage job</summary>
+      <form id="metadata"><label>Job title<input name="title" maxlength="255" value="${esc(job.title)}" required></label>
+      <label>Status<select name="status">${['open','paused','closed','archived'].map(status =>
+        `<option ${job.status === status ? 'selected' : ''}>${status}</option>`).join('')}</select></label>
+      ${submit('Update job')}</form>${link('#version/' + id,'Create new version')}</details>` : '';
+    const form = version ? `<form id="${version.status === 'approved' ? 'run' : 'approve'}">
+      <input type="hidden" name="job_version_id" value="${esc(version.job_version_id)}">
+      <input type="hidden" name="expected_version" value="${esc(version.version)}">
+      ${version.status === 'approved' ? uploadFields(false) + submit('Start evaluation') :
+        `<p>${esc(version.role_title)} · ${esc(version.location)}</p>${job.grant?.job_role === 'hiring_manager' ? submit('Approve version ' + version.version) : 'A hiring manager must approve this draft.'}`}</form>` : '';
+    const rows = page.applications.map(a => `<a class="row" href="#sources/${esc(a.application_id)}"><strong>${esc(a.display_label)}</strong>
+      <span>${esc(a.stage)} · ${esc(a.latest_status || 'Pending')} · Score ${esc(a.latest_score ?? '—')} · Sources →</span></a>`).join('');
+    const next = page.next_cursor ? link('#job/' + id + '/' + encodeURIComponent(page.next_cursor), 'Next page') : '';
+    return heading(job.title, version ? `Version ${version.version} · ${version.status}` : job.status, link('#jobs','All jobs')) +
+      settings + (writer ? panel('Evaluation', form) : '') + panel('Applications', (rows || '<article>No applications yet.</article>') + next);
+  }
+
+  async function team() {
+    const {memberships} = await request(base + '/workspaces/' + workspace.workspace_id + '/memberships');
+    return heading('Team', workspace.name) + panel('Workspace members', memberships.map(m =>
+      `<div class="row"><strong>${esc(m.email)}</strong><span>${esc(m.role)} · ${m.is_active ? 'Active' : 'Inactive'}</span></div>`
+    ).join('') || '<article>No members to display.</article>');
+  }
+
+  async function sources(id) {
+    const data = await request(base + '/applications/' + id + '/sources');
+    const rows = data.sources.map(s => `<a class="row" href="#passages/${esc(s.source_id)}/${esc(s.current_version)}">
+      <strong>${esc(s.source_key)}</strong><span>${esc(s.kind)} · ${esc(s.status)}</span></a>`).join('');
+    return heading('Application sources', 'Select a source to review its redacted passages.') +
+      panel('Evidence', rows || '<article>No sources registered.</article>') +
+      panel('Attach a résumé', `<form id="source"><label>Source key<input required name="source_key" placeholder="resume"></label>
+        <label>Résumé<input type="file" name="file" required accept=".pdf,.docx"></label>${submit('Upload source')}</form>`);
+  }
+
+  async function passages(id, version) {
+    const data = await request(base + '/sources/' + id + '/versions/' + version + '/passages');
+    return heading('Evidence passages', 'Source version ' + version) +
+      data.passages.map(p => panel(p.section_title || p.section_kind, `<article>${esc(p.redacted_text)}</article>`)).join('');
+  }
+
+  async function render() {
+    clearTimeout(timer);
+    const current = ++generation;
+    const [route, id, cursor] = location.hash.slice(1).split('/');
+    workspace = null;
+    let view = frame();
+    try {
+      if (location.protocol === 'file:') {
+        view.textContent = 'Start the VERA server and open /web/ to connect to the backend.';
+        return;
+      }
+      if (route === 'analyze') {
+        view.innerHTML = quickReview();
+        return;
+      }
+      const me = await request(base + '/auth/me');
+      const {workspaces} = await request(base + '/workspaces');
+      if (current !== generation) return;
+      session = me;
+      workspace = workspaces.find(w => w.workspace_id === me.active_workspace_id);
+      view = frame(workspaces);
+      if (!workspace) {
+        view.textContent = workspaces.length ? 'Select a workspace above.' : 'Your account has no workspace memberships.';
+        return;
+      }
+      let html;
+      const validId = /^[a-f0-9-]+$/i.test(id);
+      if (route === 'team') html = await team();
+      else if (route === 'sources' && validId) html = await sources(id);
+      else if (route === 'passages' && validId && /^[0-9]+$/.test(cursor)) html = await passages(id, cursor);
+      else if (route === 'new') html = newJob();
+      else if (route === 'version' && validId) html = newJob(await request(base + '/jobs/' + id));
+      else if (route === 'job' && validId) html = await jobDetail(id, cursor && decodeURIComponent(cursor));
+      else if (route === 'run' && validId) {
+        const run = await request(base + '/runs/' + id);
+        if (current !== generation) return;
+        html = heading('Evaluation', run.status, link('#jobs','All jobs'));
+        if (['completed','partial'].includes(run.status)) html += results(run, false);
+        else if (['queued','running','processing','pending'].includes(run.status)) {
+          html += '<p>Waiting for the evaluation worker. This page refreshes automatically.</p>';
+          timer = setTimeout(render, 4000);
+        } else html += esc(run.task?.last_error_code || 'Check the evaluation worker.');
+      } else html = await jobs();
+      if (current === generation) view.innerHTML = html;
+    } catch (error) {
+      if (current !== generation) return;
+      view.innerHTML = link('#analyze','Open quick review');
+      showError(error);
+    }
+  }
+
+  function showError(error) {
+    const alert = shell.querySelector('[role=alert]');
+    alert.textContent = error.message;
+    alert.scrollIntoView({block:'center'});
+  }
+
+  async function action(control, task) {
+    const current = generation;
+    if (!control || control.disabled) return;
+    control.disabled = true;
+    shell.querySelector('[role=alert]').textContent = '';
+    try { await task(); }
+    catch (error) { if (current === generation) showError(error); }
+    finally { control.disabled = false; }
+  }
+
+  shell.addEventListener('submit', event => {
+    event.preventDefault();
+    const form = event.target;
+    const data = new FormData(form);
+    const values = Object.fromEntries(data);
+    const id = location.hash.split('/')[1];
+    action(form.querySelector('button:not([type=button])'), async () => {
+      if (form.id === 'metadata') {
+        await request(base + '/jobs/' + id, values, 'PATCH');
+        render();
+      } else if (form.id === 'source') {
+        data.set('kind', 'resume');
+        await request(base + '/applications/' + id + '/sources', data);
+        render();
+      } else if (form.id === 'new') {
+        if (!lines(values.skills).length || !lines(values.responsibilities).length) {
+          throw new Error('Enter at least one skill and responsibility.');
+        }
+        const version = values.expected_version;
+        const path = version ? '/jobs/' + id + '/versions' : '/jobs';
+        const created = await request(base + path, {
+          ...(version ? {role_title:values.title, expected_version:Number(version)} : {title:values.title}),
+          location: values.location.trim() || null,
+          responsibilities: lines(values.responsibilities),
+          requirements: lines(values.skills).map((skill,i) => ({id:'req_' + (i+1), skill, kind:'must_have', weight:10, aliases:[]}))
+        });
+        location.hash = 'job/' + created.job_id;
+      } else if (form.id === 'approve') {
+        await request(base + '/jobs/' + id + '/approve', {...values, expected_version:Number(values.expected_version)});
+        render();
+      } else {
+        data.set('enrich', values.enrich || 'false');
+        if (form.id === 'quick') {
+          if (values.jd_text.trim() && values.jd_file.size) {
+            throw new Error('Choose either the pasted job description or a file.');
+          }
+          const output = shell.querySelector('#results');
+          output.textContent = 'Reviewing résumés…';
+          try { output.innerHTML = results(await request('/api/evaluate', data), true); }
+          catch (error) { output.replaceChildren(); throw error; }
+          output.scrollIntoView();
+        } else if (form.id === 'run') {
+          form.dataset.key ||= crypto.randomUUID();
+          data.set('idempotency_key', form.dataset.key);
+          const run = await request(base + '/jobs/' + id + '/runs', data);
+          location.hash = 'run/' + run.run_id;
+        }
+      }
+    });
+  });
+
+  shell.addEventListener('change', event => {
+    if (event.target.form) delete event.target.form.dataset.key;
+    if (event.target.id === 'workspace') action(event.target, async () => {
+      await request(base + '/auth/workspace', {workspace_id:event.target.value});
+      if (location.hash === '#jobs') render();
+      else location.hash = 'jobs';
+    });
+  });
+
+  shell.addEventListener('click', event => {
+    const button = event.target;
+    if (button.id === 'sample') action(button, async () => {
+      const form = button.form;
+      const sample = await request('/api/sample-jd');
+      form.elements.jd_file.value = '';
+      form.elements.jd_text.value = sample.text;
+    });
+    if (button.id === 'logout') action(button, async () => {
+      await request(base + '/auth/logout', {});
+      location.replace('sign-in.html');
+    });
+    if (button.id === 'export') action(button, async () => {
+      const data = await request(base + '/runs/' + location.hash.split('/')[1] + '/export');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], {type:'application/json'}));
+      a.download = 'evaluation.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+  });
+  window.addEventListener('hashchange', render);
+  window.addEventListener('pageshow', e => { if (e.persisted) render(); });
+  render();
+})();

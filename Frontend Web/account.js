@@ -1,62 +1,32 @@
 (() => {
   const form = document.querySelector('#account');
-  const step = document.querySelector('#identity');
-  const verify = document.querySelector('#verify');
-  const email = document.querySelector('#email');
-  const code = document.querySelector('#code');
-  const submit = form.querySelector('[type=submit] span');
-  const title = document.querySelector('h1');
-  const description = document.querySelector('#description');
-  const initial = [title.textContent, description.textContent, submit.textContent];
-  let sampleCode;
-
-  function error(input, message = '') {
-    input.setAttribute('aria-invalid', String(Boolean(message)));
-    document.getElementById(input.id + '-error').textContent = message;
-  }
-
-  form.addEventListener('input', event => error(event.target));
-  form.addEventListener('submit', event => {
+  const button = form.querySelector('button');
+  const error = document.querySelector('#login-error');
+  form.onsubmit = async event => {
     event.preventDefault();
-    if (!verify.hidden) {
-      if (code.value.trim() !== sampleCode) {
-        error(code, 'Enter the six digits shown above.');
-        code.focus();
-        code.select();
-        return;
-      }
-      form.reset();
-      location.assign(document.querySelector('#fullname') ? 'workspace.html#setup/0' : 'workspace.html');
+    error.textContent = '';
+    if (location.protocol === 'file:') {
+      error.textContent = 'Open this site through the VERA server at /web/.';
       return;
     }
-
-    for (const field of step.querySelectorAll('input')) {
-      if (!field.value.trim() || !field.validity.valid) {
-        error(field, field === email ? 'Enter a valid work email.' : 'Enter your full name.');
-        field.focus();
-        return;
+    button.disabled = true;
+    try {
+      const response = await fetch('/api/v1/auth/login', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(Object.fromEntries(new FormData(form)))
+      });
+      const data = await response.json();
+      if (response.ok && data.user) {
+        form.reset();
+        location.assign('workspace.html#jobs');
+      } else {
+        error.textContent = data.error?.message || 'Sign-in failed. Please try again.';
       }
+    } catch {
+      error.textContent = 'Cannot reach VERA. Check that the server is running.';
+    } finally {
+      button.disabled = false;
     }
-    sampleCode = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
-    document.querySelector('#sample').textContent = sampleCode;
-    title.textContent = 'Enter your code';
-    description.textContent = 'Preview for ' + email.value.trim();
-    step.hidden = true;
-    document.querySelector('#edit').hidden = verify.hidden = false;
-    submit.textContent = 'Open sample workspace';
-    code.focus();
-  });
-
-  function back() {
-    document.querySelector('#edit').hidden = verify.hidden = true;
-    step.hidden = false;
-    code.value = '';
-    error(code);
-    [title.textContent, description.textContent, submit.textContent] = initial;
-  }
-
-  document.querySelector('#edit').onclick = () => { back(); email.focus(); };
-  window.addEventListener('pageshow', event => {
-    if (event.persisted) { form.reset(); back(); }
-  });
+  };
 })();
