@@ -93,6 +93,38 @@ class Settings:
     rate_limit_hmac_key: str = field(
         default_factory=lambda: _env("RATE_LIMIT_HMAC_KEY")
     )
+    # Optional B03 restricted source storage directory (outside public frontend/).
+    source_storage_root: str = field(
+        default_factory=lambda: _env("VERA_SOURCE_STORAGE_ROOT")
+    )
+    # Optional B04 retrieval & embedding flags (both disabled by default).
+    retrieval_enabled: bool = field(
+        default_factory=lambda: _env_bool("VERA_RETRIEVAL_ENABLED", False)
+    )
+    retrieval_shadow_mode: bool = field(
+        default_factory=lambda: _env_bool("VERA_RETRIEVAL_SHADOW_MODE", False)
+    )
+    embedding_provider: str = field(
+        default_factory=lambda: (_env("VERA_EMBEDDING_PROVIDER", "fake") or "fake").lower()
+    )
+    embedding_model: str = field(
+        default_factory=lambda: _env("VERA_EMBEDDING_MODEL", "fake-b04-384") or "fake-b04-384"
+    )
+    embedding_dimensions: int = field(
+        default_factory=lambda: max(1, _env_int("VERA_EMBEDDING_DIMENSIONS", 384))
+    )
+    retrieval_rrf_k: int = field(
+        default_factory=lambda: max(1, _env_int("VERA_RETRIEVAL_RRF_K", 60))
+    )
+    retrieval_lexical_k: int = field(
+        default_factory=lambda: max(1, _env_int("VERA_RETRIEVAL_LEXICAL_K", 12))
+    )
+    retrieval_vector_k: int = field(
+        default_factory=lambda: max(1, _env_int("VERA_RETRIEVAL_VECTOR_K", 12))
+    )
+    retrieval_budget_per_app: int = field(
+        default_factory=lambda: max(1, _env_int("VERA_RETRIEVAL_BUDGET_PER_APP", 6))
+    )
 
     def db_configured(self) -> bool:
         return bool(self.database_url)

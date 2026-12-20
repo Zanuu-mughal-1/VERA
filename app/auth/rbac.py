@@ -75,6 +75,17 @@ _AUDIT_ALLOW_KEYS = frozenset(
         "operation",
         "reason",
         "outcome",
+        "source_id",
+        "source_version_id",
+        "purge_task_id",
+        "version",
+        "kind",
+        "processing_state",
+        "passage_count",
+        "purged_objects_count",
+        "purged_passages_count",
+        "purged_versions_count",
+        "attempt",
     }
 )
 
