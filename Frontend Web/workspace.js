@@ -1,5 +1,6 @@
 (()=>{
 'use strict'
+if(new URLSearchParams(location.search).get('demo')!=='1')return
 const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
 const ic=(k,n=18)=>`<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${veraIcons[k]}</svg>`

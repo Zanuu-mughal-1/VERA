@@ -21,26 +21,18 @@
 <section class="identity" aria-labelledby="heading">
   <h1 id="heading">Welcome back</h1>
   <p id="description">Sign in to your VERA workspace.</p>
-  <form id="account" novalidate autocomplete="off">
-    <div id="identity">
-      
-      <label for="email">Work email</label>
- <div class="control"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M5 4.5h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2ZM3.5 6l8.5 6.5L20.5 6"/></svg><input id="email" type="email" placeholder="you@company.com" aria-describedby="email-error" required autocapitalize="none" spellcheck="false" maxlength="254"></div>
- <span class="error" id="email-error" role="alert"></span>
-    </div>
-    <div id="verify" hidden>
-      <div class="sample">Demo code <strong id="sample"></strong></div>
-      <label for="code">Verification code</label>
- <div class="control"><input id="code" type="text" placeholder="000000" aria-describedby="code-error" required inputmode="numeric" maxlength="6"></div>
- <span class="error" id="code-error" role="alert"></span>
-    </div>
-    <button class="primary" type="submit"><span>Continue with email</span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
-    <button id="edit" type="button" hidden>Change email</button>
-    <p class="hint">Demo only. No email is sent or account created.</p>
+  <form id="account" method="post">
+    <label for="email">Work email</label>
+    <div class="control"><input id="email" name="email" type="email" placeholder="you@company.com" autocomplete="username" required maxlength="254"></div>
+    <label for="password">Password</label>
+    <div class="control"><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+    <p class="error" role="alert" id="login-error"></p>
+    <button type="submit" class="primary">Sign in</button>
   </form>
   <p class="switch">New to VERA? <a href="sign-up.html">Sign up</a></p>
   <div class="separator">or</div>
-  <a href="workspace.html" class="guest"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M3 4h18v16H3zM3 9h18M10 9v11"/></svg> Explore as a guest</a>
+  <a class="guest" href="workspace.html#analyze">Analyze résumés without signing in</a>
+  <p class="switch"><a href="workspace.html?demo=1">Explore the sample workspace</a></p>
 </section>
 </main>
 <footer><div class="wrap bar"><span>&copy; 2026 VERA AI</span><a href="support.html">Help center</a><a href="privacy-policy.html">Privacy</a><a href="terms-of-service.html">Terms</a></div></footer>
