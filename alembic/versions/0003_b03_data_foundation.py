@@ -1,7 +1,8 @@
 """Create B03 data foundation tables, immutability triggers, FORCE RLS, and purge tasks.
 
 Revision ID: 0003_b03_data_foundation
-Revises: 0002_security_rls_and_functions
+
+Revises: 0002a_rls_reader_users_columns
 Create Date: 2026-12-18
 """
 
@@ -12,7 +13,8 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0003_b03_data_foundation"
-down_revision = "0002_security_rls_and_functions"
+down_revision = "0002a_rls_reader_users_columns"
+
 branch_labels = None
 depends_on = None
 
