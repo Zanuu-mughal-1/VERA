@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -153,8 +154,23 @@ def dispose_auth_engines() -> None:
         _ENGINE_CACHE.clear()
 
 
-def _normalize_email(email: str) -> str:
-    return (email or "").strip().lower()
+def _normalize_email(email: Any) -> str:
+    """Normalize login email using Unicode NFC, trimming, lowercase, and IDNA domain parity with signup."""
+    if not isinstance(email, str):
+        return ""
+    cleaned = unicodedata.normalize("NFC", email.strip()).lower()
+    if not cleaned or "\x00" in cleaned or any(ch.isspace() for ch in cleaned):
+        return ""
+    if cleaned.count("@") != 1:
+        return cleaned
+    local, domain = cleaned.split("@", 1)
+    if not local or not domain:
+        return cleaned
+    try:
+        ascii_domain = domain.encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        return cleaned
+    return f"{local}@{ascii_domain}"
 
 
 def authenticate_and_issue_session(
