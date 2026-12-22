@@ -60,6 +60,11 @@ no API key at all — the UI defaults to an offline keyword baseline. Switch
 the provider to OpenAI or Anthropic in the UI (with a key in `.env`) for
 real evidence grading.
 
+Queued evaluation runs submitted via `POST /api/v1/jobs/<id>/runs` require the
+standalone worker in addition to the Flask server. See
+[docs/B02_API.md](docs/B02_API.md#running-the-standalone-evaluation-worker) for
+startup flags and configuration.
+
 Command line, if you want it:
 
 ```bash
