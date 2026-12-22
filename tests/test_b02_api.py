@@ -414,6 +414,318 @@ def test_strict_json_boolean_parsing_and_rejection_of_non_booleans(monkeypatch):
         _assert_error_envelope(r_mem, 422, "VALIDATION_ERROR")
 
 
+def test_list_job_grants_authorization_scoping_and_minimal_payload(monkeypatch):
+    from datetime import datetime, timezone
+    from app.auth.rbac import JobGrantContext, PreGucGateResult, WorkspaceContext
+    from app.auth.sessions import SessionIdentity
+
+    app = Flask(__name__)
+    app.register_blueprint(v1_bp)
+    client = app.test_client()
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://vera_app:pw@localhost:5432/vera_test")
+    monkeypatch.setenv("SESSION_SECRET_KEY", _csprng())
+    monkeypatch.setenv("RATE_LIMIT_HMAC_KEY", _csprng())
+    get_settings(refresh=True)
+
+    ws_id = uuid.uuid4()
+    job_id = uuid.uuid4()
+    actor_id = uuid.uuid4()
+    target_id = uuid.uuid4()
+    csrf = _csprng()
+    now_dt = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
+
+    state = {"ws_role": "owner", "is_restricted": False, "grant": None, "queries": []}
+
+    ident = SessionIdentity(
+        user_id=actor_id,
+        email="owner@example.com",
+        active_workspace_id=ws_id,
+        csrf_token=csrf,
+        expires_at=now_dt,
+        permission_revision=3,
+        workspace_role="owner",
+    )
+    monkeypatch.setattr("app.auth.lookup_session", lambda *_a, **_kw: ident, raising=False)
+    monkeypatch.setattr(
+        "app.api.v1.verify_and_bind_workspace_context",
+        lambda *_a, **_kw: PreGucGateResult(
+            session=ident,
+            workspace=WorkspaceContext(
+                workspace_id=ws_id,
+                role=state["ws_role"],
+                is_active=True,
+                permission_revision=3,
+            ),
+            job_grant=state["grant"],
+        ),
+    )
+
+    class _FakeRows:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def one_or_none(self):
+            return self._rows[0] if self._rows else None
+
+        def scalar_one_or_none(self):
+            return self._rows[0][0] if self._rows else None
+
+        def all(self):
+            return list(self._rows)
+
+    class _FakeConn:
+        def execute(self, stmt, params=None):
+            sql = str(stmt)
+            state["queries"].append((sql, dict(params or {})))
+            if "SELECT is_restricted FROM public.jobs" in sql:
+                return _FakeRows([(state["is_restricted"],)])
+            if "FROM public.job_grants" in sql:
+                assert params == {"ws_id": ws_id, "job_id": job_id}
+                assert "WHERE workspace_id = :ws_id AND job_id = :job_id" in sql
+                return _FakeRows(
+                    [
+                        (target_id, "hiring_manager", True, actor_id, now_dt, now_dt),
+                    ]
+                )
+            return _FakeRows([])
+
+    class _FakeBegin:
+        def __enter__(self):
+            return _FakeConn()
+
+        def __exit__(self, *_args):
+            return False
+
+    class _FakeEngine:
+        def begin(self):
+            return _FakeBegin()
+
+    monkeypatch.setattr("app.api.v1.get_auth_engine", lambda *_a, **_kw: _FakeEngine())
+    client.set_cookie(SESSION_COOKIE_NAME, "valid-tok")
+
+    # 1. Workspace owner/admin can list grants on an open job without a personal job grant.
+    for role in ("owner", "admin"):
+        state.update({"ws_role": role, "is_restricted": False, "grant": None, "queries": []})
+        resp = client.get(f"/api/v1/jobs/{job_id}/grants")
+        assert resp.status_code == 200
+        body = resp.get_json()
+        assert body == {
+            "workspace_id": str(ws_id),
+            "job_id": str(job_id),
+            "permission_revision": 3,
+            "grants": [
+                {
+                    "user_id": str(target_id),
+                    "job_role": "hiring_manager",
+                    "can_export": True,
+                    "granted_by": str(actor_id),
+                    "created_at": now_dt.isoformat(),
+                    "updated_at": now_dt.isoformat(),
+                }
+            ],
+        }
+        assert "email" not in body["grants"][0]
+        assert "password" not in resp.get_data(as_text=True).lower()
+
+    # 2. Hiring manager with job grant can list grants on a restricted job.
+    state.update(
+        {
+            "ws_role": "viewer",
+            "is_restricted": True,
+            "grant": JobGrantContext(job_id=job_id, job_role="hiring_manager", can_export=False),
+            "queries": [],
+        }
+    )
+    hm_resp = client.get(f"/api/v1/jobs/{job_id}/grants")
+    assert hm_resp.status_code == 200
+    assert len(hm_resp.get_json()["grants"]) == 1
+
+    # 3. Unauthorized viewer / recruiter cannot list grants on an open job (403).
+    for unauth_role, grant_role in (("viewer", "job_viewer"), ("recruiter", "job_recruiter")):
+        state.update(
+            {
+                "ws_role": unauth_role,
+                "is_restricted": False,
+                "grant": JobGrantContext(job_id=job_id, job_role=grant_role, can_export=False),
+                "queries": [],
+            }
+        )
+        denied = client.get(f"/api/v1/jobs/{job_id}/grants")
+        _assert_error_envelope(denied, 403, "FORBIDDEN")
+
+    # 4. Restricted job without grant returns 404 anti-enumeration (even for workspace owner).
+    state.update({"ws_role": "owner", "is_restricted": True, "grant": None, "queries": []})
+    missing = client.get(f"/api/v1/jobs/{job_id}/grants")
+    _assert_error_envelope(missing, 404, "NOT_FOUND")
+
+    # 5. Invalid job UUID rejected with 422.
+    bad_id = client.get("/api/v1/jobs/not-a-uuid/grants")
+    _assert_error_envelope(bad_id, 422, "VALIDATION_ERROR")
+
+
+def test_list_job_runs_authorization_scoping_pagination_and_minimal_payload(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.auth.rbac import JobGrantContext, PreGucGateResult, WorkspaceContext
+    from app.auth.sessions import SessionIdentity
+
+    app = Flask(__name__)
+    app.register_blueprint(v1_bp)
+    client = app.test_client()
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://vera_app:pw@localhost:5432/vera_test")
+    monkeypatch.setenv("SESSION_SECRET_KEY", _csprng())
+    monkeypatch.setenv("RATE_LIMIT_HMAC_KEY", _csprng())
+    get_settings(refresh=True)
+
+    ws_id = uuid.uuid4()
+    job_id = uuid.uuid4()
+    jv_id = uuid.uuid4()
+    run_1 = uuid.uuid4()
+    run_2 = uuid.uuid4()
+    actor_id = uuid.uuid4()
+    csrf = _csprng()
+    t1 = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
+    t2 = t1 - timedelta(minutes=5)
+
+    state = {"ws_role": "owner", "is_restricted": False, "grant": None, "rows": []}
+
+    ident = SessionIdentity(
+        user_id=actor_id,
+        email="owner@example.com",
+        active_workspace_id=ws_id,
+        csrf_token=csrf,
+        expires_at=t1,
+        permission_revision=4,
+        workspace_role="owner",
+    )
+    monkeypatch.setattr("app.auth.lookup_session", lambda *_a, **_kw: ident, raising=False)
+    monkeypatch.setattr(
+        "app.api.v1.verify_and_bind_workspace_context",
+        lambda *_a, **_kw: PreGucGateResult(
+            session=ident,
+            workspace=WorkspaceContext(
+                workspace_id=ws_id,
+                role=state["ws_role"],
+                is_active=True,
+                permission_revision=4,
+            ),
+            job_grant=state["grant"],
+        ),
+    )
+
+    class _FakeRows:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def one_or_none(self):
+            return self._rows[0] if self._rows else None
+
+        def scalar_one_or_none(self):
+            return self._rows[0][0] if self._rows else None
+
+        def all(self):
+            return list(self._rows)
+
+    class _FakeConn:
+        def execute(self, stmt, params=None):
+            sql = str(stmt)
+            if "SELECT is_restricted FROM public.jobs" in sql:
+                return _FakeRows([(state["is_restricted"],)])
+            if "FROM public.evaluation_runs" in sql:
+                assert params["ws_id"] == ws_id
+                assert params["job_id"] == job_id
+                assert "workspace_id = :ws_id AND job_id = :job_id" in sql
+                assert "ORDER BY created_at DESC, id DESC" in sql
+                return _FakeRows(state["rows"])
+            return _FakeRows([])
+
+    class _FakeBegin:
+        def __enter__(self):
+            return _FakeConn()
+
+        def __exit__(self, *_args):
+            return False
+
+    class _FakeEngine:
+        def begin(self):
+            return _FakeBegin()
+
+    monkeypatch.setattr("app.api.v1.get_auth_engine", lambda *_a, **_kw: _FakeEngine())
+    client.set_cookie(SESSION_COOKIE_NAME, "valid-tok")
+
+    # 1. Lists runs with minimal payload and pagination cursor when limit + 1 rows returned
+    state["rows"] = [
+        (run_1, jv_id, "completed", "mock", "mock-heuristic", 3, 2, 1, t1, t1),
+        (run_2, jv_id, "queued", "mock", "mock-heuristic", 1, 0, 0, t2, None),
+    ]
+    resp = client.get(f"/api/v1/jobs/{job_id}/runs?limit=1")
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["workspace_id"] == str(ws_id)
+    assert body["job_id"] == str(job_id)
+    assert body["permission_revision"] == 4
+    assert body["has_more"] is True
+    assert isinstance(body["next_cursor"], str) and body["next_cursor"]
+    assert len(body["runs"]) == 1
+    assert body["runs"][0] == {
+        "run_id": str(run_1),
+        "job_version_id": str(jv_id),
+        "status": "completed",
+        "provider": "mock",
+        "model": "mock-heuristic",
+        "total_submitted": 3,
+        "total_reviewed": 2,
+        "failed_count": 1,
+        "created_at": t1.isoformat(),
+        "completed_at": t1.isoformat(),
+        "status_url": f"/api/v1/runs/{run_1}",
+    }
+    raw_text = resp.get_data(as_text=True)
+    for forbidden in ("idempotency_key", "request_fingerprint", "claim_token"):
+        assert forbidden not in raw_text
+
+    # 1b. Second page round-trip via returned cursor returns next run with has_more=False
+    cursor_page1 = body["next_cursor"]
+    state["rows"] = [
+        (run_2, jv_id, "queued", "mock", "mock-heuristic", 1, 0, 0, t2, None),
+    ]
+    resp2 = client.get(f"/api/v1/jobs/{job_id}/runs?limit=1&cursor={cursor_page1}")
+    assert resp2.status_code == 200
+    body2 = resp2.get_json()
+    assert body2["has_more"] is False
+    assert body2["next_cursor"] is None
+    assert [r["run_id"] for r in body2["runs"]] == [str(run_2)]
+    assert body["runs"][0]["run_id"] != body2["runs"][0]["run_id"]
+
+    # 2. Empty run history returns empty list cleanly
+    state["rows"] = []
+    empty_resp = client.get(f"/api/v1/jobs/{job_id}/runs")
+    assert empty_resp.status_code == 200
+    assert empty_resp.get_json()["runs"] == []
+    assert empty_resp.get_json()["has_more"] is False
+    assert empty_resp.get_json()["next_cursor"] is None
+
+    # 3. Restricted job without grant returns 404 anti-enumeration
+    state.update({"is_restricted": True, "grant": None})
+    _assert_error_envelope(client.get(f"/api/v1/jobs/{job_id}/runs"), 404, "NOT_FOUND")
+
+    # 4. Restricted job with valid grant succeeds
+    state.update(
+        {
+            "is_restricted": True,
+            "grant": JobGrantContext(job_id=job_id, job_role="job_viewer", can_export=False),
+        }
+    )
+    assert client.get(f"/api/v1/jobs/{job_id}/runs").status_code == 200
+
+    # 5. Invalid job_id, limit, and tampered cursor rejected with 422
+    _assert_error_envelope(client.get("/api/v1/jobs/not-a-uuid/runs"), 422, "VALIDATION_ERROR")
+    _assert_error_envelope(client.get(f"/api/v1/jobs/{job_id}/runs?limit=0"), 422, "VALIDATION_ERROR")
+    _assert_error_envelope(client.get(f"/api/v1/jobs/{job_id}/runs?limit=101"), 422, "VALIDATION_ERROR")
+    _assert_error_envelope(client.get(f"/api/v1/jobs/{job_id}/runs?cursor=tampered"), 422, "VALIDATION_ERROR")
+
+
 def test_duplicate_file_batch_validation_and_storage_traversal_guards(tmp_path, monkeypatch):
     from datetime import datetime, timezone
     from app.auth.sessions import SessionIdentity
@@ -973,6 +1285,19 @@ def test_pg_v1_end_to_end_auth_rbac_jobs_runs_pagination_top_n_exports_and_revis
         assert status_top2.status_code == 200
         assert len([c for c in status_top2.get_json()["candidates"] if c["status"] == "ranked"]) == 2
 
+        # 5b. GET /jobs/{id}/runs returns job-scoped evaluation run history
+        runs_hist = hm_client.get(f"/api/v1/jobs/{job_id}/runs", base_url="https://localhost")
+        assert runs_hist.status_code == 200
+        runs_body = runs_hist.get_json()
+        assert runs_body["job_id"] == job_id
+        assert runs_body["workspace_id"] == str(ws_id)
+        assert any(
+            r["run_id"] == run_id and r["status"] == "partial" and r["total_reviewed"] == 2 and r["failed_count"] == 1
+            for r in runs_body["runs"]
+        )
+        assert "idempotency_key" not in runs_hist.get_data(as_text=True)
+        assert "request_fingerprint" not in runs_hist.get_data(as_text=True)
+
         # 6. GET /jobs/{id}/applications: cursor pagination (limit=1..100), filters, includes needs_attention
         for invalid_lim in (0, -1, 101):
             bad_limit = hm_client.get(
@@ -1324,6 +1649,17 @@ def test_pg_upload_storage_failure_restart_recovery_duplicate_batches_and_creato
             ).status_code
             in (200, 201)
         )
+        grants_list_resp = owner_client.get(f"/api/v1/jobs/{job_id}/grants", base_url="https://localhost")
+        assert grants_list_resp.status_code == 200
+        grants_list_body = grants_list_resp.get_json()
+        assert grants_list_body["job_id"] == job_id
+        assert grants_list_body["workspace_id"] == str(ws_id)
+        assert any(
+            g["user_id"] == str(owner_uid) and g["job_role"] == "hiring_manager" and g["can_export"] is True
+            for g in grants_list_body["grants"]
+        )
+        rec_grants_denied = rec_client.get(f"/api/v1/jobs/{job_id}/grants", base_url="https://localhost")
+        _assert_error_envelope(rec_grants_denied, 404, "NOT_FOUND")
 
         res_dir = Path(__file__).resolve().parents[1] / "data" / "resumes"
         pdf_1 = (res_dir / "candidate_001.pdf").read_bytes()

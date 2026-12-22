@@ -12,12 +12,12 @@
   const submit = text => `<div class="actions"><button class="btn primary">${text}</button></div>`;
   const lines = text => text.split('\n').map(s => s.trim()).filter(Boolean);
   const base = '/api/v1';
-  let session, workspace, generation = 0, timer;
+  let session, workspace, generation = 0, timer, keepGrantsOpen = false, pendingNotice = '', noticeTimer;
 
   async function request(path, body, method = body ? 'POST' : 'GET') {
     const headers = {};
     if (path.startsWith(base + '/')) {
-      if (body) headers['X-CSRF-Token'] = session.csrf_token;
+      if (body || method !== 'GET') headers['X-CSRF-Token'] = session.csrf_token;
       if (workspace && !path.startsWith(base + '/auth/')) {
         headers['X-Workspace-Id'] = workspace.workspace_id;
         headers['X-Expected-Permission-Revision'] = String(workspace.permission_revision);
@@ -52,7 +52,7 @@
       ${link('#analyze','Quick review')}${link('#jobs','Jobs')}${link('#team','Team')}</div><strong>${esc(workspace?.name || 'VERA')}</strong><div class="spacer"></div>
       ${choices ? `<select aria-label="Workspace" id="workspace"><option disabled ${workspace ? '' : 'selected'}>Select workspace</option>${choices}</select>` : ''}
       ${session ? '<button class="btn" id="logout">Sign out</button>' : link('sign-in.html','Sign in')}</header>
-      <main><div role="alert"></div><div id="view" aria-live="polite">Loading…</div></main></div>`;
+      <main><div id="notice" role="status" aria-live="polite"${pendingNotice ? '' : ' hidden'}>${esc(pendingNotice)}</div><div role="alert"></div><div id="view" aria-live="polite">Loading…</div></main></div>`;
     return shell.querySelector('#view');
   }
 
@@ -106,22 +106,94 @@
   function newJob(job) {
     const title = job ? 'New version' : 'Create job';
     const note = job ? 'Enter the full role and requirements for this draft.' : 'A new job starts as a restricted draft.';
+    const allowSelfExport = !job && ['owner','admin','hiring_manager'].includes(workspace?.role);
+    const exportOption = allowSelfExport
+      ? '<label class="choice"><input type="checkbox" name="creator_can_export" value="true">Allow me to export evaluation results for this job</label>'
+      : '';
     return heading(title, note) + panel('Job details', `<form id="new">
       ${job ? `<input type="hidden" name="expected_version" value="${job.current_version}">` : ''}
       <label>${job ? 'Role' : 'Job'} title<input required name="title" value="${esc(job?.title)}" maxlength="255"></label>
       <label>Location<input name="location"></label>
       <label>Responsibilities · one per line<textarea required name="responsibilities"></textarea></label>
       <label>Required skills · one per line<textarea required name="skills"></textarea></label>
+      ${exportOption}
       ${submit('Save draft')}</form>`);
+  }
+
+  function renderGrantsPanel(grants, memberships, isOpen = false) {
+    const activeMembers = memberships.filter(m => m.is_active);
+    const emailById = new Map(memberships.map(m => [m.user_id, m.email]));
+    const rows = grants.map(g => {
+      const label = emailById.get(g.user_id) || g.user_id;
+      return `<div class="row"><div><strong>${esc(label)}</strong><br><small>${esc(g.job_role)} · Export ${g.can_export ? 'allowed' : 'denied'}</small></div><button type="button" class="btn" data-remove-grant="${esc(g.user_id)}">Remove</button></div>`;
+    }).join('');
+    const memberOptions = activeMembers.map(m =>
+      `<option value="${esc(m.user_id)}">${esc(m.email)} · ${esc(m.role)}</option>`
+    ).join('');
+    const roleOptions = ['hiring_manager','job_recruiter','interviewer','job_viewer']
+      .map(role => `<option value="${role}">${role}</option>`).join('');
+    const grantForm = activeMembers.length
+      ? `<form id="grant">
+          <label>Workspace member<select name="user_id" required>${memberOptions}</select></label>
+          <label>Job role<select name="job_role" required>${roleOptions}</select></label>
+          <label class="choice"><input type="checkbox" name="can_export" value="true">Allow JSON export</label>
+          ${submit('Save grant')}</form>`
+      : '<article>No active workspace members available.</article>';
+    return `<details class="panel" id="grants-panel"${isOpen ? ' open' : ''}><summary>Access &amp; export grants</summary><p id="grant-status" aria-live="polite"></p>${rows || '<article>No job grants configured.</article>'}${grantForm}</details>`;
+  }
+
+  function renderRunRow(r) {
+    const counts = `${r.total_reviewed}/${r.total_submitted} reviewed` + (r.failed_count ? ` · ${r.failed_count} failed` : '');
+    const created = r.created_at ? new Date(r.created_at).toLocaleString() : '—';
+    return `<a class="row" data-run-id="${esc(r.run_id)}" href="#run/${esc(r.run_id)}"><div><strong>${esc(r.status)}</strong><br><small>${esc(r.provider)} · ${esc(r.model)} · ${esc(created)}</small></div><span>${esc(counts)} →</span></a>`;
+  }
+
+  function renderRunsPanel(jobId, runData) {
+    const seen = new Set();
+    const uniqueRuns = (runData.runs || []).filter(r => {
+      if (!r?.run_id || seen.has(r.run_id)) return false;
+      seen.add(r.run_id);
+      return true;
+    });
+    const rows = uniqueRuns.map(renderRunRow).join('');
+    const loadMore = runData.has_more && runData.next_cursor
+      ? `<div class="actions"><button type="button" class="btn" id="load-more-runs" data-job-id="${esc(jobId)}" data-cursor="${esc(runData.next_cursor)}">Load more</button></div>`
+      : '';
+    return panel(
+      'Evaluation runs',
+      `<div id="runs-list">${rows || '<article>No evaluation runs yet.</article>'}</div><p id="runs-status" aria-live="polite"></p>${loadMore}`
+    );
   }
 
   async function jobDetail(id, cursor) {
     const path = base + '/jobs/' + id;
     const [job, page] = await Promise.all([request(path), request(path + '/applications' +
       (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''))]);
+    let runsPanel;
+    try {
+      const runData = await request(path + '/runs');
+      runsPanel = renderRunsPanel(id, runData);
+    } catch (err) {
+      runsPanel = panel('Evaluation runs', `<article>${esc(err.message)}</article>`);
+    }
     const version = job.versions.find(v => v.version === job.current_version);
     const writer = job.grant ? ['hiring_manager','job_recruiter'].includes(job.grant.job_role) :
       !job.is_restricted && ['owner','admin','hiring_manager','recruiter'].includes(workspace.role);
+    const canManageGrants = job.grant?.job_role === 'hiring_manager' ||
+      ((Boolean(job.grant) || !job.is_restricted) && ['owner','admin'].includes(workspace.role));
+    let grantsPanel = '';
+    if (canManageGrants) {
+      try {
+        const [grantData, memberData] = await Promise.all([
+          request(path + '/grants'),
+          request(base + '/workspaces/' + workspace.workspace_id + '/memberships'),
+        ]);
+        grantsPanel = renderGrantsPanel(grantData.grants || [], memberData.memberships || [], keepGrantsOpen);
+        keepGrantsOpen = false;
+      } catch (err) {
+        grantsPanel = panel('Access & export grants', `<article>${esc(err.message)}</article>`);
+      }
+    }
     const settings = writer ? `<details class="panel"><summary>Manage job</summary>
       <form id="metadata"><label>Job title<input name="title" maxlength="255" value="${esc(job.title)}" required></label>
       <label>Status<select name="status">${['open','paused','closed','archived'].map(status =>
@@ -136,14 +208,43 @@
       <span>${esc(a.stage)} · ${esc(a.latest_status || 'Pending')} · Score ${esc(a.latest_score ?? '—')} · Sources →</span></a>`).join('');
     const next = page.next_cursor ? link('#job/' + id + '/' + encodeURIComponent(page.next_cursor), 'Next page') : '';
     return heading(job.title, version ? `Version ${version.version} · ${version.status}` : job.status, link('#jobs','All jobs')) +
-      settings + (writer ? panel('Evaluation', form) : '') + panel('Applications', (rows || '<article>No applications yet.</article>') + next);
+      settings + grantsPanel + (writer ? panel('Evaluation', form) : '') + runsPanel + panel('Applications', (rows || '<article>No applications yet.</article>') + next);
   }
+
+  const WORKSPACE_ROLE_RANKS = {owner:4, admin:3, recruiter:2, hiring_manager:2, interviewer:1, viewer:1};
 
   async function team() {
     const {memberships} = await request(base + '/workspaces/' + workspace.workspace_id + '/memberships');
-    return heading('Team', workspace.name) + panel('Workspace members', memberships.map(m =>
-      `<div class="row"><strong>${esc(m.email)}</strong><span>${esc(m.role)} · ${m.is_active ? 'Active' : 'Inactive'}</span></div>`
-    ).join('') || '<article>No members to display.</article>');
+    const actorRank = WORKSPACE_ROLE_RANKS[workspace.role] || 0;
+    const assignableRoles = Object.keys(WORKSPACE_ROLE_RANKS)
+      .filter(role => role !== 'owner' && WORKSPACE_ROLE_RANKS[role] < actorRank);
+    const rows = memberships.map(m => {
+      const targetRank = WORKSPACE_ROLE_RANKS[m.role] || 0;
+      const canManage = m.user_id !== session?.user?.id && m.role !== 'owner' && actorRank > targetRank && assignableRoles.length > 0;
+      const summary = `<div><strong>${esc(m.email)}</strong><br><small>${esc(m.role)} · ${m.is_active ? 'Active' : 'Inactive'}</small></div>`;
+      if (!canManage) {
+        return `<div class="row"><strong>${esc(m.email)}</strong><span>${esc(m.role)} · ${m.is_active ? 'Active' : 'Inactive'}</span></div>`;
+      }
+      const roleOpts = assignableRoles.map(role =>
+        `<option value="${role}" ${m.role === role ? 'selected' : ''}>${role}</option>`
+      ).join('');
+      return `<div class="row">${summary}
+        <form class="actions" data-member-form="${esc(m.user_id)}">
+          <select name="role" aria-label="Role for ${esc(m.email)}">${roleOpts}</select>
+          <label class="choice"><input type="checkbox" name="is_active" value="true" ${m.is_active ? 'checked' : ''}>Active</label>
+          <button type="submit" class="btn">Update</button>
+          <button type="button" class="btn" data-remove-member="${esc(m.user_id)}" data-member-email="${esc(m.email)}">Remove</button>
+        </form></div>`;
+    }).join('');
+    const addForm = assignableRoles.length
+      ? panel('Add workspace member', `<form id="member-add">
+          <label>Existing user UUID<input name="user_id" required pattern="[a-fA-F0-9-]{36}" placeholder="00000000-0000-0000-0000-000000000000"></label>
+          <label>Workspace role<select name="role" required>${assignableRoles.map(role => `<option value="${role}">${role}</option>`).join('')}</select></label>
+          ${submit('Add member')}</form>`)
+      : '';
+    return heading('Team', workspace.name) +
+      panel('Workspace members', `<p id="team-status" aria-live="polite"></p>${rows || '<article>No members to display.</article>'}`) +
+      addForm;
   }
 
   async function sources(id) {
@@ -213,6 +314,24 @@
     }
   }
 
+  function notify(message) {
+    pendingNotice = message;
+    const notice = shell.querySelector('#notice');
+    if (notice) {
+      notice.textContent = message;
+      notice.hidden = false;
+    }
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => {
+      pendingNotice = '';
+      const current = shell.querySelector('#notice');
+      if (current) {
+        current.textContent = '';
+        current.hidden = true;
+      }
+    }, 3000);
+  }
+
   function showError(error) {
     const alert = shell.querySelector('[role=alert]');
     alert.textContent = error.message;
@@ -239,6 +358,56 @@
       if (form.id === 'metadata') {
         await request(base + '/jobs/' + id, values, 'PATCH');
         render();
+      } else if (form.id === 'member-add') {
+        const statusEl = shell.querySelector('#team-status');
+        if (statusEl) statusEl.textContent = 'Adding member…';
+        try {
+          await request(base + '/workspaces/' + workspace.workspace_id + '/memberships', {
+            user_id: values.user_id.trim(),
+            role: values.role,
+          });
+          notify('Workspace member added.');
+          render();
+        } catch (err) {
+          if (statusEl) statusEl.textContent = err.message;
+          throw err;
+        }
+      } else if (form.dataset.memberForm) {
+        const statusEl = shell.querySelector('#team-status');
+        if (statusEl) statusEl.textContent = 'Updating member…';
+        try {
+          await request(
+            base + '/workspaces/' + workspace.workspace_id + '/memberships/' + encodeURIComponent(form.dataset.memberForm),
+            {
+              role: values.role,
+              is_active: Boolean(values.is_active),
+            },
+            'PATCH'
+          );
+          notify('Workspace member updated.');
+          render();
+        } catch (err) {
+          if (statusEl) statusEl.textContent = err.message;
+          throw err;
+        }
+      } else if (form.id === 'grant') {
+        const statusEl = shell.querySelector('#grant-status');
+        if (statusEl) statusEl.textContent = 'Saving grant…';
+        const isInterviewer = values.job_role === 'interviewer';
+        try {
+          await request(base + '/jobs/' + id + '/grants', {
+            user_id: values.user_id,
+            job_role: values.job_role,
+            can_export: isInterviewer ? false : Boolean(values.can_export),
+          });
+          if (statusEl) statusEl.textContent = 'Job grant saved.';
+          notify('Job grant saved.');
+          keepGrantsOpen = true;
+          render();
+        } catch (err) {
+          if (statusEl) statusEl.textContent = err.message;
+          throw err;
+        }
       } else if (form.id === 'source') {
         data.set('kind', 'resume');
         await request(base + '/applications/' + id + '/sources', data);
@@ -250,7 +419,9 @@
         const version = values.expected_version;
         const path = version ? '/jobs/' + id + '/versions' : '/jobs';
         const created = await request(base + path, {
-          ...(version ? {role_title:values.title, expected_version:Number(version)} : {title:values.title}),
+          ...(version
+            ? {role_title:values.title, expected_version:Number(version)}
+            : {title:values.title, creator_can_export:Boolean(values.creator_can_export)}),
           location: values.location.trim() || null,
           responsibilities: lines(values.responsibilities),
           requirements: lines(values.skills).map((skill,i) => ({id:'req_' + (i+1), skill, kind:'must_have', weight:10, aliases:[]}))
@@ -282,6 +453,14 @@
 
   shell.addEventListener('change', event => {
     if (event.target.form) delete event.target.form.dataset.key;
+    if (event.target.form?.id === 'grant' && event.target.name === 'job_role') {
+      const exportBox = event.target.form.elements.can_export;
+      if (exportBox) {
+        const isInterviewer = event.target.value === 'interviewer';
+        exportBox.disabled = isInterviewer;
+        if (isInterviewer) exportBox.checked = false;
+      }
+    }
     if (event.target.id === 'workspace') action(event.target, async () => {
       await request(base + '/auth/workspace', {workspace_id:event.target.value});
       if (location.hash === '#jobs') render();
@@ -296,6 +475,70 @@
       const sample = await request('/api/sample-jd');
       form.elements.jd_file.value = '';
       form.elements.jd_text.value = sample.text;
+    });
+    if (button.id === 'load-more-runs') action(button, async () => {
+      const jobId = button.dataset.jobId;
+      const cursor = button.dataset.cursor;
+      if (!jobId || !cursor) return;
+      const statusEl = shell.querySelector('#runs-status');
+      const listEl = shell.querySelector('#runs-list');
+      if (statusEl) statusEl.textContent = 'Loading more runs…';
+      try {
+        const nextData = await request(base + '/jobs/' + encodeURIComponent(jobId) + '/runs?cursor=' + encodeURIComponent(cursor));
+        if (listEl) {
+          const existing = new Set([...listEl.querySelectorAll('[data-run-id]')].map(el => el.dataset.runId));
+          const toAppend = (nextData.runs || []).filter(r => {
+            if (!r?.run_id || existing.has(r.run_id)) return false;
+            existing.add(r.run_id);
+            return true;
+          });
+          if (toAppend.length) {
+            listEl.insertAdjacentHTML('beforeend', toAppend.map(renderRunRow).join(''));
+          }
+        }
+        if (statusEl) statusEl.textContent = '';
+        if (nextData.has_more && nextData.next_cursor) {
+          button.dataset.cursor = nextData.next_cursor;
+        } else {
+          button.remove();
+        }
+      } catch (err) {
+        if (statusEl) statusEl.textContent = err.message;
+        throw err;
+      }
+    });
+    if (button.dataset.removeMember) action(button, async () => {
+      const email = button.dataset.memberEmail || button.dataset.removeMember;
+      if (!window.confirm(`Remove ${email} from this workspace?`)) return;
+      const statusEl = shell.querySelector('#team-status');
+      if (statusEl) statusEl.textContent = 'Removing member…';
+      try {
+        await request(
+          base + '/workspaces/' + workspace.workspace_id + '/memberships/' + encodeURIComponent(button.dataset.removeMember),
+          null,
+          'DELETE'
+        );
+        notify('Workspace member removed.');
+        render();
+      } catch (err) {
+        if (statusEl) statusEl.textContent = err.message;
+        throw err;
+      }
+    });
+    if (button.dataset.removeGrant) action(button, async () => {
+      const jobId = location.hash.split('/')[1];
+      const statusEl = shell.querySelector('#grant-status');
+      if (statusEl) statusEl.textContent = 'Removing grant…';
+      try {
+        await request(base + '/jobs/' + jobId + '/grants/' + encodeURIComponent(button.dataset.removeGrant), null, 'DELETE');
+        if (statusEl) statusEl.textContent = 'Job grant removed.';
+        notify('Job grant removed.');
+        keepGrantsOpen = true;
+        render();
+      } catch (err) {
+        if (statusEl) statusEl.textContent = err.message;
+        throw err;
+      }
     });
     if (button.id === 'logout') action(button, async () => {
       await request(base + '/auth/logout', {});
