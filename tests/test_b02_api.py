@@ -414,6 +414,156 @@ def test_strict_json_boolean_parsing_and_rejection_of_non_booleans(monkeypatch):
         _assert_error_envelope(r_mem, 422, "VALIDATION_ERROR")
 
 
+def test_list_job_grants_authorization_scoping_and_minimal_payload(monkeypatch):
+    from datetime import datetime, timezone
+    from app.auth.rbac import JobGrantContext, PreGucGateResult, WorkspaceContext
+    from app.auth.sessions import SessionIdentity
+
+    app = Flask(__name__)
+    app.register_blueprint(v1_bp)
+    client = app.test_client()
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://vera_app:pw@localhost:5432/vera_test")
+    monkeypatch.setenv("SESSION_SECRET_KEY", _csprng())
+    monkeypatch.setenv("RATE_LIMIT_HMAC_KEY", _csprng())
+    get_settings(refresh=True)
+
+    ws_id = uuid.uuid4()
+    job_id = uuid.uuid4()
+    actor_id = uuid.uuid4()
+    target_id = uuid.uuid4()
+    csrf = _csprng()
+    now_dt = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
+
+    state = {"ws_role": "owner", "is_restricted": False, "grant": None, "queries": []}
+
+    ident = SessionIdentity(
+        user_id=actor_id,
+        email="owner@example.com",
+        active_workspace_id=ws_id,
+        csrf_token=csrf,
+        expires_at=now_dt,
+        permission_revision=3,
+        workspace_role="owner",
+    )
+    monkeypatch.setattr("app.auth.lookup_session", lambda *_a, **_kw: ident, raising=False)
+    monkeypatch.setattr(
+        "app.api.v1.verify_and_bind_workspace_context",
+        lambda *_a, **_kw: PreGucGateResult(
+            session=ident,
+            workspace=WorkspaceContext(
+                workspace_id=ws_id,
+                role=state["ws_role"],
+                is_active=True,
+                permission_revision=3,
+            ),
+            job_grant=state["grant"],
+        ),
+    )
+
+    class _FakeRows:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def one_or_none(self):
+            return self._rows[0] if self._rows else None
+
+        def scalar_one_or_none(self):
+            return self._rows[0][0] if self._rows else None
+
+        def all(self):
+            return list(self._rows)
+
+    class _FakeConn:
+        def execute(self, stmt, params=None):
+            sql = str(stmt)
+            state["queries"].append((sql, dict(params or {})))
+            if "SELECT is_restricted FROM public.jobs" in sql:
+                return _FakeRows([(state["is_restricted"],)])
+            if "FROM public.job_grants" in sql:
+                assert params == {"ws_id": ws_id, "job_id": job_id}
+                assert "WHERE workspace_id = :ws_id AND job_id = :job_id" in sql
+                return _FakeRows(
+                    [
+                        (target_id, "hiring_manager", True, actor_id, now_dt, now_dt),
+                    ]
+                )
+            return _FakeRows([])
+
+    class _FakeBegin:
+        def __enter__(self):
+            return _FakeConn()
+
+        def __exit__(self, *_args):
+            return False
+
+    class _FakeEngine:
+        def begin(self):
+            return _FakeBegin()
+
+    monkeypatch.setattr("app.api.v1.get_auth_engine", lambda *_a, **_kw: _FakeEngine())
+    client.set_cookie(SESSION_COOKIE_NAME, "valid-tok")
+
+    # 1. Workspace owner/admin can list grants on an open job without a personal job grant.
+    for role in ("owner", "admin"):
+        state.update({"ws_role": role, "is_restricted": False, "grant": None, "queries": []})
+        resp = client.get(f"/api/v1/jobs/{job_id}/grants")
+        assert resp.status_code == 200
+        body = resp.get_json()
+        assert body == {
+            "workspace_id": str(ws_id),
+            "job_id": str(job_id),
+            "permission_revision": 3,
+            "grants": [
+                {
+                    "user_id": str(target_id),
+                    "job_role": "hiring_manager",
+                    "can_export": True,
+                    "granted_by": str(actor_id),
+                    "created_at": now_dt.isoformat(),
+                    "updated_at": now_dt.isoformat(),
+                }
+            ],
+        }
+        assert "email" not in body["grants"][0]
+        assert "password" not in resp.get_data(as_text=True).lower()
+
+    # 2. Hiring manager with job grant can list grants on a restricted job.
+    state.update(
+        {
+            "ws_role": "viewer",
+            "is_restricted": True,
+            "grant": JobGrantContext(job_id=job_id, job_role="hiring_manager", can_export=False),
+            "queries": [],
+        }
+    )
+    hm_resp = client.get(f"/api/v1/jobs/{job_id}/grants")
+    assert hm_resp.status_code == 200
+    assert len(hm_resp.get_json()["grants"]) == 1
+
+    # 3. Unauthorized viewer / recruiter cannot list grants on an open job (403).
+    for unauth_role, grant_role in (("viewer", "job_viewer"), ("recruiter", "job_recruiter")):
+        state.update(
+            {
+                "ws_role": unauth_role,
+                "is_restricted": False,
+                "grant": JobGrantContext(job_id=job_id, job_role=grant_role, can_export=False),
+                "queries": [],
+            }
+        )
+        denied = client.get(f"/api/v1/jobs/{job_id}/grants")
+        _assert_error_envelope(denied, 403, "FORBIDDEN")
+
+    # 4. Restricted job without grant returns 404 anti-enumeration (even for workspace owner).
+    state.update({"ws_role": "owner", "is_restricted": True, "grant": None, "queries": []})
+    missing = client.get(f"/api/v1/jobs/{job_id}/grants")
+    _assert_error_envelope(missing, 404, "NOT_FOUND")
+
+    # 5. Invalid job UUID rejected with 422.
+    bad_id = client.get("/api/v1/jobs/not-a-uuid/grants")
+    _assert_error_envelope(bad_id, 422, "VALIDATION_ERROR")
+
+
 def test_duplicate_file_batch_validation_and_storage_traversal_guards(tmp_path, monkeypatch):
     from datetime import datetime, timezone
     from app.auth.sessions import SessionIdentity
@@ -1324,6 +1474,17 @@ def test_pg_upload_storage_failure_restart_recovery_duplicate_batches_and_creato
             ).status_code
             in (200, 201)
         )
+        grants_list_resp = owner_client.get(f"/api/v1/jobs/{job_id}/grants", base_url="https://localhost")
+        assert grants_list_resp.status_code == 200
+        grants_list_body = grants_list_resp.get_json()
+        assert grants_list_body["job_id"] == job_id
+        assert grants_list_body["workspace_id"] == str(ws_id)
+        assert any(
+            g["user_id"] == str(owner_uid) and g["job_role"] == "hiring_manager" and g["can_export"] is True
+            for g in grants_list_body["grants"]
+        )
+        rec_grants_denied = rec_client.get(f"/api/v1/jobs/{job_id}/grants", base_url="https://localhost")
+        _assert_error_envelope(rec_grants_denied, 404, "NOT_FOUND")
 
         res_dir = Path(__file__).resolve().parents[1] / "data" / "resumes"
         pdf_1 = (res_dir / "candidate_001.pdf").read_bytes()

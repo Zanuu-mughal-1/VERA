@@ -14,6 +14,8 @@ import csv
 import io
 import json
 import re
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -144,6 +146,107 @@ def test_evaluate_without_resumes_is_rejected(client):
     response = client.post("/api/evaluate", data={"provider": "mock", "use_sample_jd": "true"})
     assert response.status_code == 400
     assert "resume" in response.get_json()["error"].lower()
+
+
+def test_evaluate_cleans_uploaded_files_after_success(
+    client, web_app, monkeypatch, tmp_path, resume_paths, sample_run
+):
+    upload_root = tmp_path / "uploads"
+    monkeypatch.setattr(web_app, "UPLOAD_ROOT", upload_root)
+    seen_paths = []
+
+    def fake_run(jd_source, paths, **kwargs):
+        seen_paths.extend([Path(jd_source), *(Path(path) for path in paths)])
+        assert all(path.is_file() for path in seen_paths)
+        return sample_run
+
+    monkeypatch.setattr(web_app, "run", fake_run)
+    response = client.post(
+        "/api/evaluate",
+        data={
+            "provider": "mock",
+            "enrich": "false",
+            "use_sample_jd": "false",
+            "jd_file": (io.BytesIO(b"uploaded job description"), "job.txt"),
+            "resumes": (io.BytesIO(resume_paths[0].read_bytes()), "uploaded.pdf"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 200
+    assert seen_paths and all(not path.exists() for path in seen_paths)
+    assert list(upload_root.iterdir()) == []
+
+
+def test_evaluate_cleans_uploads_after_validation_failure(client, web_app, monkeypatch, tmp_path):
+    upload_root = tmp_path / "uploads"
+    monkeypatch.setattr(web_app, "UPLOAD_ROOT", upload_root)
+    response = client.post(
+        "/api/evaluate",
+        data={
+            "provider": "mock",
+            "use_sample_jd": "false",
+            "jd_file": (io.BytesIO(b"job description"), "job.txt"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 400
+    assert "resume" in response.get_json()["error"].lower()
+    assert list(upload_root.iterdir()) == []
+
+
+def test_evaluate_cleans_uploads_and_preserves_evaluator_exception(
+    client, web_app, monkeypatch, tmp_path, resume_paths
+):
+    upload_root = tmp_path / "uploads"
+    monkeypatch.setattr(web_app, "UPLOAD_ROOT", upload_root)
+
+    def fail_run(*args, **kwargs):
+        raise RuntimeError("offline evaluator failure")
+
+    monkeypatch.setattr(web_app, "run", fail_run)
+    response = client.post(
+        "/api/evaluate",
+        data={
+            "provider": "mock",
+            "use_sample_jd": "true",
+            "resumes": (io.BytesIO(resume_paths[0].read_bytes()), "uploaded.pdf"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 500
+    assert response.get_json() == {"error": "Evaluation failed: offline evaluator failure"}
+    assert list(upload_root.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "outcome,expected_status,expected_message",
+    [
+        (SimpleNamespace(job=None, errors=["invalid job"]), 400, "invalid job"),
+        (SimpleNamespace(job=object(), ranked=[], failed=[]), 400, "No resumes could be processed."),
+    ],
+)
+def test_evaluate_cleans_uploads_when_evaluator_returns_no_results(
+    client, web_app, monkeypatch, tmp_path, resume_paths, outcome, expected_status, expected_message
+):
+    upload_root = tmp_path / "uploads"
+    monkeypatch.setattr(web_app, "UPLOAD_ROOT", upload_root)
+    monkeypatch.setattr(web_app, "run", lambda *args, **kwargs: outcome)
+    response = client.post(
+        "/api/evaluate",
+        data={
+            "provider": "mock",
+            "use_sample_jd": "true",
+            "resumes": (io.BytesIO(resume_paths[0].read_bytes()), "uploaded.pdf"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == expected_status
+    assert expected_message in response.get_json()["error"]
+    assert list(upload_root.iterdir()) == []
 
 
 @pytest.mark.parametrize(

@@ -1029,7 +1029,7 @@ def approve_job_draft_version(job_id_raw: str) -> Response:
         return _handle_rbac_or_db_error(exc)
 
 
-@v1_bp.route("/jobs/<job_id_raw>/grants", methods=["POST", "DELETE"])
+@v1_bp.route("/jobs/<job_id_raw>/grants", methods=["GET", "POST", "DELETE"])
 @v1_bp.route("/jobs/<job_id_raw>/grants/<target_uid_raw>", methods=["DELETE"])
 def manage_job_grants(job_id_raw: str, target_uid_raw: Optional[str] = None) -> Response:
     try:
@@ -1054,6 +1054,37 @@ def manage_job_grants(job_id_raw: str, target_uid_raw: Optional[str] = None) -> 
             )
             is_restricted = _load_job_flags(conn, ws_id, job_id)
             _assert_can_manage_job_grants(gate.workspace, gate.job_grant, is_restricted=is_restricted)
+
+            if request.method == "GET":
+                rows = conn.execute(
+                    text(
+                        """
+                        SELECT user_id, job_role, can_export, granted_by, created_at, updated_at
+                        FROM public.job_grants
+                        WHERE workspace_id = :ws_id AND job_id = :job_id
+                        ORDER BY created_at ASC, user_id ASC
+                        """
+                    ),
+                    {"ws_id": ws_id, "job_id": job_id},
+                ).all()
+                return _json_ok(
+                    {
+                        "workspace_id": str(ws_id),
+                        "job_id": str(job_id),
+                        "permission_revision": gate.workspace.permission_revision,
+                        "grants": [
+                            {
+                                "user_id": str(r[0]),
+                                "job_role": str(r[1]),
+                                "can_export": bool(r[2]),
+                                "granted_by": str(r[3]) if r[3] is not None else None,
+                                "created_at": r[4].isoformat() if r[4] is not None else None,
+                                "updated_at": r[5].isoformat() if r[5] is not None else None,
+                            }
+                            for r in rows
+                        ],
+                    }
+                )
 
             uid_val = target_uid_raw or (body.get("user_id") if isinstance(body, dict) else None) or request.args.get("user_id")
             target_uid = _parse_uuid(uid_val, "user_id")
