@@ -64,9 +64,16 @@ checks makes external requests.
 | [Sample workspace](http://127.0.0.1:8501/web/workspace.html?demo=1) | Explore simulated recruiting workflows with browser-local data | Sample data only |
 | [Standalone analyzer](http://127.0.0.1:8501/) | Earlier Flask interface for one-time evaluations | Flask |
 
+
+Queued evaluation runs submitted via `POST /api/v1/jobs/<id>/runs` require the
+standalone worker in addition to the Flask server. See
+[docs/B02_API.md](docs/B02_API.md#running-the-standalone-evaluation-worker) for
+startup flags and configuration.
+
 The sample workspace stores changes separately in the browser. Its calls,
 outreach, interview scheduling, referrals, offers, assistant, and billing screens
 are previews. Sample records do not sync to the authenticated workspace.
+
 
 ## Configure backend features
 

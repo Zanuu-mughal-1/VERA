@@ -95,6 +95,21 @@ Versioned, workspace-isolated backend API (`app/api/v1.py`, `app/services/run_up
 - **Worker Identity under RLS**: Standalone worker invocations (`process_claimed_run_task` / `run_next_queued_task`) connect as `vera_app` and bind RLS context (`app.current_user_id`, `app.current_workspace_id`) for an authorized job member.
 - **No Public Web Exposure**: Uploaded files are stored with deterministic `item_NNN.<ext>` names and `0o700`/`0o600` POSIX permissions outside `frontend/static` and `frontend/templates`, and are deleted automatically after terminal worker commit.
 
+### Running the Standalone Evaluation Worker
+
+`POST /api/v1/jobs/{id}/runs` enqueues work in `public.evaluation_tasks` and returns `202 Accepted`; it does not execute queued runs inside the Flask process. Run the standalone worker alongside the web server:
+
+```powershell
+python scripts/run_evaluation_worker.py `
+  --workspace-id <WORKSPACE_UUID> `
+  --actor-user-id <ACTOR_USER_UUID>
+```
+
+- **Required identities**: `--workspace-id` and `--actor-user-id` must be valid UUIDs for the target workspace and an authorized job member (bound per transaction for PostgreSQL `FORCE ROW LEVEL SECURITY`).
+- **Database configuration**: Reads `DATABASE_URL` via `app.config.get_settings()` and connects with `create_rls_engine()` using the `vera_app` role. Web-session secrets (`SESSION_SECRET_KEY`, `RATE_LIMIT_HMAC_KEY`) are not required for the worker.
+- **Polling & options**: Continuously drains eligible queued/expired tasks via `run_next_queued_task()`, waiting `--poll-interval` seconds (default `2`) when idle or after an error. Optional flags: `--worker-id`, `--lease-seconds` (default `60`), `--upload-root` (must match the API server's `VERA_UPLOAD_ROOT`), and `--once` (process at most one task and exit).
+- **Safe shutdown**: Send `Ctrl+C` (`SIGINT`) or `SIGTERM`; the worker finishes the current task (if any), disposes its SQLAlchemy engine, and exits cleanly.
+
 ---
 
 ## 6. Error Envelope
