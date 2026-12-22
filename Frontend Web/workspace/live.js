@@ -13,6 +13,134 @@
   const lines = text => text.split('\n').map(s => s.trim()).filter(Boolean);
   const base = '/api/v1';
   let session, workspace, generation = 0, timer, keepGrantsOpen = false, pendingNotice = '', noticeTimer;
+  const purgeTasksByApp = new Map();
+  let purgePollTimer = null, purgePollInFlight = false, activeSourcesAppId = null;
+  const PURGE_TERMINAL_STATES = new Set(['completed', 'failed']);
+  const PURGE_POLL_INTERVAL_MS = 3000;
+
+  function stopPurgePolling() {
+    if (purgePollTimer !== null) {
+      clearTimeout(purgePollTimer);
+      purgePollTimer = null;
+    }
+  }
+
+  function canWriteForJob(job) {
+    if (!job) return false;
+    return job.grant
+      ? ['hiring_manager', 'job_recruiter'].includes(job.grant.job_role)
+      : !job.is_restricted && ['owner', 'admin', 'hiring_manager', 'recruiter'].includes(workspace?.role);
+  }
+
+  function getAppPurgeTasks(appId) {
+    if (!purgeTasksByApp.has(appId)) purgeTasksByApp.set(appId, new Map());
+    return purgeTasksByApp.get(appId);
+  }
+
+  function formatPurgeStateLabel(task) {
+    if (task.state === 'queued') return 'Queued — source revoked, waiting for background purge';
+    if (task.state === 'claimed') return 'In progress — purge worker processing';
+    if (task.state === 'completed') {
+      const counts = `${task.purged_objects_count ?? 0} objects · ${task.purged_passages_count ?? 0} passages · ${task.purged_versions_count ?? 0} versions purged`;
+      return `Completed — ${counts}`;
+    }
+    if (task.state === 'failed') {
+      return `Failed${task.last_error_code ? ` — ${task.last_error_code}` : ''}`;
+    }
+    return String(task.state || 'unknown');
+  }
+
+  function renderPurgeTasksMarkup(appId) {
+    const map = purgeTasksByApp.get(appId);
+    if (!map || !map.size) return '';
+    const rows = [...map.values()].map(task => {
+      const warning = task.warning ? `<br><small role="status">Warning: ${esc(task.warning)}</small>` : '';
+      return `<div class="row" data-purge-task-id="${esc(task.purge_task_id)}"><div><strong>${esc(task.source_key || task.source_id)}</strong><br><small>${esc(formatPurgeStateLabel(task))}</small>${warning}</div><span>${esc(task.state)}</span></div>`;
+    }).join('');
+    return panel('Purge tasks', `<div id="purge-tasks">${rows}</div>`);
+  }
+
+  function renderSourcesListMarkup(sourceList, canWrite) {
+    if (!sourceList.length) return '<article>No sources registered.</article>';
+    return sourceList.map(s => {
+      if (!canWrite) {
+        return `<a class="row" data-source-id="${esc(s.source_id)}" href="#passages/${esc(s.source_id)}/${esc(s.current_version)}"><strong>${esc(s.source_key)}</strong><span>${esc(s.kind)} · v${esc(s.current_version)} · ${esc(s.status)}</span></a>`;
+      }
+      return `<div class="row" data-source-id="${esc(s.source_id)}"><div><a href="#passages/${esc(s.source_id)}/${esc(s.current_version)}"><strong>${esc(s.source_key)}</strong></a><br><small>${esc(s.kind)} · v${esc(s.current_version)} · ${esc(s.status)}</small></div><div class="actions"><button type="button" class="btn" data-reindex-source="${esc(s.source_id)}" data-reindex-version="${esc(s.current_version)}" data-source-key="${esc(s.source_key)}">Reindex</button><button type="button" class="btn" data-purge-source="${esc(s.source_id)}" data-source-key="${esc(s.source_key)}">Purge</button></div></div>`;
+    }).join('');
+  }
+
+  async function refreshActiveSourcesList(appId) {
+    const data = await request(base + '/applications/' + encodeURIComponent(appId) + '/sources');
+    let canWrite = false;
+    if (data.job_id) {
+      const job = await request(base + '/jobs/' + encodeURIComponent(data.job_id));
+      canWrite = canWriteForJob(job);
+    }
+    const listEl = shell.querySelector('#sources-list');
+    if (listEl && activeSourcesAppId === appId) {
+      listEl.innerHTML = renderSourcesListMarkup(data.sources || [], canWrite);
+    }
+    return data;
+  }
+
+  async function refreshWorkspaceRevision() {
+    const {workspaces} = await request(base + '/workspaces');
+    const updated = workspaces.find(w => w.workspace_id === workspace?.workspace_id);
+    if (!updated) throw new Error('Workspace authorization could not be refreshed.');
+    workspace = updated;
+    return updated;
+  }
+
+  function updatePurgeTasksDom(appId) {
+    const container = shell.querySelector('#purge-tasks-container');
+    if (container && activeSourcesAppId === appId) {
+      container.innerHTML = renderPurgeTasksMarkup(appId);
+    }
+  }
+
+  function schedulePurgePoll(appId) {
+    if (purgePollTimer !== null || purgePollInFlight) return;
+    if (activeSourcesAppId !== appId || location.hash !== `#sources/${appId}`) return;
+    const map = purgeTasksByApp.get(appId);
+    if (!map || ![...map.values()].some(t => !PURGE_TERMINAL_STATES.has(t.state))) return;
+    purgePollTimer = setTimeout(() => {
+      purgePollTimer = null;
+      pollPurgeTasks(appId);
+    }, PURGE_POLL_INTERVAL_MS);
+  }
+
+  async function pollPurgeTasks(appId) {
+    if (purgePollInFlight) return;
+    if (activeSourcesAppId !== appId || location.hash !== `#sources/${appId}`) return;
+    const map = purgeTasksByApp.get(appId);
+    if (!map) return;
+    const pending = [...map.values()].filter(t => !PURGE_TERMINAL_STATES.has(t.state));
+    if (!pending.length) return;
+    purgePollInFlight = true;
+    let completedAny = false;
+    try {
+      for (const task of pending) {
+        if (activeSourcesAppId !== appId || location.hash !== `#sources/${appId}`) return;
+        try {
+          const latest = await request(base + '/source-purge-tasks/' + encodeURIComponent(task.purge_task_id));
+          Object.assign(task, latest, {warning: ''});
+          if (task.state === 'completed') completedAny = true;
+        } catch (err) {
+          task.warning = err.message || 'Temporary polling error.';
+        }
+      }
+      if (activeSourcesAppId === appId && location.hash === `#sources/${appId}`) {
+        updatePurgeTasksDom(appId);
+        if (completedAny) {
+          await refreshActiveSourcesList(appId).catch(() => {});
+        }
+      }
+    } finally {
+      purgePollInFlight = false;
+      schedulePurgePoll(appId);
+    }
+  }
 
   async function request(path, body, method = body ? 'POST' : 'GET') {
     const headers = {};
@@ -248,13 +376,24 @@
   }
 
   async function sources(id) {
-    const data = await request(base + '/applications/' + id + '/sources');
-    const rows = data.sources.map(s => `<a class="row" href="#passages/${esc(s.source_id)}/${esc(s.current_version)}">
-      <strong>${esc(s.source_key)}</strong><span>${esc(s.kind)} · ${esc(s.status)}</span></a>`).join('');
-    return heading('Application sources', 'Select a source to review its redacted passages.') +
-      panel('Evidence', rows || '<article>No sources registered.</article>') +
-      panel('Attach a résumé', `<form id="source"><label>Source key<input required name="source_key" placeholder="resume"></label>
-        <label>Résumé<input type="file" name="file" required accept=".pdf,.docx"></label>${submit('Upload source')}</form>`);
+    const data = await request(base + '/applications/' + encodeURIComponent(id) + '/sources');
+    let canWrite = false;
+    if (data.job_id) {
+      const job = await request(base + '/jobs/' + encodeURIComponent(data.job_id));
+      canWrite = canWriteForJob(job);
+    }
+    activeSourcesAppId = id;
+    const uploadPanel = canWrite
+      ? panel('Attach a résumé', `<form id="source"><label>Source key<input required name="source_key" placeholder="resume"></label>
+        <label>Résumé<input type="file" name="file" required accept=".pdf,.docx"></label>${submit('Upload source')}</form>`)
+      : '';
+    const backAction = data.job_id ? link('#job/' + data.job_id, 'Back to job') : '';
+    const html = heading('Application sources', 'Select a source to review its redacted passages.', backAction) +
+      panel('Evidence', `<p id="sources-status" aria-live="polite"></p><div id="sources-list">${renderSourcesListMarkup(data.sources || [], canWrite)}</div>`) +
+      `<div id="purge-tasks-container">${renderPurgeTasksMarkup(id)}</div>` +
+      uploadPanel;
+    queueMicrotask(() => schedulePurgePoll(id));
+    return html;
   }
 
   async function passages(id, version) {
@@ -265,6 +404,8 @@
 
   async function render() {
     clearTimeout(timer);
+    stopPurgePolling();
+    activeSourcesAppId = null;
     const current = ++generation;
     const [route, id, cursor] = location.hash.slice(1).split('/');
     workspace = null;
@@ -540,6 +681,77 @@
         throw err;
       }
     });
+    if (button.dataset.reindexSource) action(button, async () => {
+      const sourceId = button.dataset.reindexSource;
+      const version = button.dataset.reindexVersion;
+      const sourceKey = button.dataset.sourceKey || sourceId;
+      const appId = location.hash.split('/')[1];
+      const statusEl = shell.querySelector('#sources-status');
+      if (statusEl) statusEl.textContent = `Reindexing ${sourceKey}…`;
+      try {
+        const res = await request(
+          base + '/sources/' + encodeURIComponent(sourceId) + '/versions/' + encodeURIComponent(version) + '/reindex',
+          {}
+        );
+        const reindexedText = res.reindexed ? 'yes' : 'no';
+        const msg = `Reindexed ${sourceKey} v${res.version}: ${res.processing_state} · ${res.passage_count} passages (reindexed: ${reindexedText}).`;
+        if (statusEl) statusEl.textContent = msg;
+        notify('Source reindexed.');
+        if (appId && activeSourcesAppId === appId) {
+          await refreshActiveSourcesList(appId).catch(() => {});
+        }
+      } catch (err) {
+        if (statusEl) statusEl.textContent = err.message;
+        throw err;
+      }
+    });
+    if (button.dataset.purgeSource) action(button, async () => {
+      const sourceId = button.dataset.purgeSource;
+      const sourceKey = button.dataset.sourceKey || sourceId;
+      const appId = location.hash.split('/')[1];
+      if (!window.confirm(`Purge "${sourceKey}"? This action is irreversible and immediately revokes the source.`)) return;
+      const statusEl = shell.querySelector('#sources-status');
+      if (statusEl) statusEl.textContent = `Purging ${sourceKey}…`;
+      try {
+        const res = await request(
+          base + '/sources/' + encodeURIComponent(sourceId),
+          null,
+          'DELETE'
+        );
+        const row = shell.querySelector(`#sources-list [data-source-id="${CSS.escape(sourceId)}"]`);
+        if (row) row.remove();
+        const listEl = shell.querySelector('#sources-list');
+        if (listEl && !listEl.querySelector('[data-source-id]')) {
+          listEl.innerHTML = '<article>No sources registered.</article>';
+        }
+        const taskMap = getAppPurgeTasks(appId);
+        taskMap.set(res.purge_task_id, {
+          purge_task_id: res.purge_task_id,
+          source_id: res.source_id,
+          source_key: sourceKey,
+          job_id: res.job_id,
+          state: res.state,
+          status_url: res.status_url,
+          warning: '',
+        });
+        updatePurgeTasksDom(appId);
+        if (statusEl) statusEl.textContent = `Purge ${res.state} for ${sourceKey}.`;
+        notify(`Source purge ${res.state}.`);
+        try {
+          await refreshWorkspaceRevision();
+          await refreshActiveSourcesList(appId);
+          schedulePurgePoll(appId);
+        } catch (refreshErr) {
+          const tracked = taskMap.get(res.purge_task_id);
+          if (tracked) tracked.warning = refreshErr.message || 'Could not refresh workspace authorization.';
+          updatePurgeTasksDom(appId);
+          if (statusEl) statusEl.textContent = `Purge ${res.state} for ${sourceKey}, but failed to refresh authorization: ${refreshErr.message}`;
+        }
+      } catch (err) {
+        if (statusEl) statusEl.textContent = err.message;
+        throw err;
+      }
+    });
     if (button.id === 'logout') action(button, async () => {
       await request(base + '/auth/logout', {});
       location.replace('sign-in.html');
@@ -554,6 +766,7 @@
     });
   });
   window.addEventListener('hashchange', render);
+  window.addEventListener('pagehide', stopPurgePolling);
   window.addEventListener('pageshow', e => { if (e.persisted) render(); });
   render();
 })();
