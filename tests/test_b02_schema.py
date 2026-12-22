@@ -522,11 +522,22 @@ def test_alembic_0001_offline_sql_generation(capsys):
 def test_alembic_config_handles_percent_encoded_passwords(capsys):
     from alembic import command
     from alembic.config import Config
+    from sqlalchemy.engine import make_url
 
     encoded_url = "postgresql+psycopg://vera_test_admin:pw%23%2A%40123@localhost:5432/vera_test"
+    temp_url = make_url(encoded_url).set(database="vera_b03_temp_url_test")
+    config_value = temp_url.render_as_string(hide_password=False)
     cfg = Config(str(ROOT / "alembic.ini"))
-    cfg.set_main_option("sqlalchemy.url", encoded_url.replace("%", "%%"))
-    assert cfg.get_main_option("sqlalchemy.url") == encoded_url
+    cfg.set_main_option("sqlalchemy.url", config_value.replace("%", "%%"))
+
+    # Alembic reads this option through Config.get_main_option(). Confirm that
+    # percent interpolation and SQLAlchemy URL parsing preserve the real secret.
+    alembic_url = make_url(cfg.get_main_option("sqlalchemy.url"))
+    if alembic_url.password != "pw#*@123":
+        pytest.fail("Alembic configuration did not retain the URL password.")
+    if alembic_url.database != "vera_b03_temp_url_test":
+        pytest.fail("Alembic configuration did not retain the temporary database name.")
+
     cfg.attributes["vera_require_test_db"] = True
     command.upgrade(cfg, "0001_initial_schema", sql=True)
     assert "CREATE TABLE public.users" in capsys.readouterr().out
