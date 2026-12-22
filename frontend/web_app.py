@@ -243,6 +243,7 @@ def api_evaluate():
     provider = (request.form.get("provider") or "mock").strip().lower()
     model = (request.form.get("model") or "").strip() or None
     with scoped_settings(provider=provider, model=model):
+        UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=UPLOAD_ROOT) as directory:
             return _evaluate_with_settings(Path(directory))
 
