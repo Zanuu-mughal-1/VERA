@@ -564,6 +564,168 @@ def test_list_job_grants_authorization_scoping_and_minimal_payload(monkeypatch):
     _assert_error_envelope(bad_id, 422, "VALIDATION_ERROR")
 
 
+def test_list_job_runs_authorization_scoping_pagination_and_minimal_payload(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.auth.rbac import JobGrantContext, PreGucGateResult, WorkspaceContext
+    from app.auth.sessions import SessionIdentity
+
+    app = Flask(__name__)
+    app.register_blueprint(v1_bp)
+    client = app.test_client()
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://vera_app:pw@localhost:5432/vera_test")
+    monkeypatch.setenv("SESSION_SECRET_KEY", _csprng())
+    monkeypatch.setenv("RATE_LIMIT_HMAC_KEY", _csprng())
+    get_settings(refresh=True)
+
+    ws_id = uuid.uuid4()
+    job_id = uuid.uuid4()
+    jv_id = uuid.uuid4()
+    run_1 = uuid.uuid4()
+    run_2 = uuid.uuid4()
+    actor_id = uuid.uuid4()
+    csrf = _csprng()
+    t1 = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
+    t2 = t1 - timedelta(minutes=5)
+
+    state = {"ws_role": "owner", "is_restricted": False, "grant": None, "rows": []}
+
+    ident = SessionIdentity(
+        user_id=actor_id,
+        email="owner@example.com",
+        active_workspace_id=ws_id,
+        csrf_token=csrf,
+        expires_at=t1,
+        permission_revision=4,
+        workspace_role="owner",
+    )
+    monkeypatch.setattr("app.auth.lookup_session", lambda *_a, **_kw: ident, raising=False)
+    monkeypatch.setattr(
+        "app.api.v1.verify_and_bind_workspace_context",
+        lambda *_a, **_kw: PreGucGateResult(
+            session=ident,
+            workspace=WorkspaceContext(
+                workspace_id=ws_id,
+                role=state["ws_role"],
+                is_active=True,
+                permission_revision=4,
+            ),
+            job_grant=state["grant"],
+        ),
+    )
+
+    class _FakeRows:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def one_or_none(self):
+            return self._rows[0] if self._rows else None
+
+        def scalar_one_or_none(self):
+            return self._rows[0][0] if self._rows else None
+
+        def all(self):
+            return list(self._rows)
+
+    class _FakeConn:
+        def execute(self, stmt, params=None):
+            sql = str(stmt)
+            if "SELECT is_restricted FROM public.jobs" in sql:
+                return _FakeRows([(state["is_restricted"],)])
+            if "FROM public.evaluation_runs" in sql:
+                assert params["ws_id"] == ws_id
+                assert params["job_id"] == job_id
+                assert "workspace_id = :ws_id AND job_id = :job_id" in sql
+                assert "ORDER BY created_at DESC, id DESC" in sql
+                return _FakeRows(state["rows"])
+            return _FakeRows([])
+
+    class _FakeBegin:
+        def __enter__(self):
+            return _FakeConn()
+
+        def __exit__(self, *_args):
+            return False
+
+    class _FakeEngine:
+        def begin(self):
+            return _FakeBegin()
+
+    monkeypatch.setattr("app.api.v1.get_auth_engine", lambda *_a, **_kw: _FakeEngine())
+    client.set_cookie(SESSION_COOKIE_NAME, "valid-tok")
+
+    # 1. Lists runs with minimal payload and pagination cursor when limit + 1 rows returned
+    state["rows"] = [
+        (run_1, jv_id, "completed", "mock", "mock-heuristic", 3, 2, 1, t1, t1),
+        (run_2, jv_id, "queued", "mock", "mock-heuristic", 1, 0, 0, t2, None),
+    ]
+    resp = client.get(f"/api/v1/jobs/{job_id}/runs?limit=1")
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["workspace_id"] == str(ws_id)
+    assert body["job_id"] == str(job_id)
+    assert body["permission_revision"] == 4
+    assert body["has_more"] is True
+    assert isinstance(body["next_cursor"], str) and body["next_cursor"]
+    assert len(body["runs"]) == 1
+    assert body["runs"][0] == {
+        "run_id": str(run_1),
+        "job_version_id": str(jv_id),
+        "status": "completed",
+        "provider": "mock",
+        "model": "mock-heuristic",
+        "total_submitted": 3,
+        "total_reviewed": 2,
+        "failed_count": 1,
+        "created_at": t1.isoformat(),
+        "completed_at": t1.isoformat(),
+        "status_url": f"/api/v1/runs/{run_1}",
+    }
+    raw_text = resp.get_data(as_text=True)
+    for forbidden in ("idempotency_key", "request_fingerprint", "claim_token"):
+        assert forbidden not in raw_text
+
+    # 1b. Second page round-trip via returned cursor returns next run with has_more=False
+    cursor_page1 = body["next_cursor"]
+    state["rows"] = [
+        (run_2, jv_id, "queued", "mock", "mock-heuristic", 1, 0, 0, t2, None),
+    ]
+    resp2 = client.get(f"/api/v1/jobs/{job_id}/runs?limit=1&cursor={cursor_page1}")
+    assert resp2.status_code == 200
+    body2 = resp2.get_json()
+    assert body2["has_more"] is False
+    assert body2["next_cursor"] is None
+    assert [r["run_id"] for r in body2["runs"]] == [str(run_2)]
+    assert body["runs"][0]["run_id"] != body2["runs"][0]["run_id"]
+
+    # 2. Empty run history returns empty list cleanly
+    state["rows"] = []
+    empty_resp = client.get(f"/api/v1/jobs/{job_id}/runs")
+    assert empty_resp.status_code == 200
+    assert empty_resp.get_json()["runs"] == []
+    assert empty_resp.get_json()["has_more"] is False
+    assert empty_resp.get_json()["next_cursor"] is None
+
+    # 3. Restricted job without grant returns 404 anti-enumeration
+    state.update({"is_restricted": True, "grant": None})
+    _assert_error_envelope(client.get(f"/api/v1/jobs/{job_id}/runs"), 404, "NOT_FOUND")
+
+    # 4. Restricted job with valid grant succeeds
+    state.update(
+        {
+            "is_restricted": True,
+            "grant": JobGrantContext(job_id=job_id, job_role="job_viewer", can_export=False),
+        }
+    )
+    assert client.get(f"/api/v1/jobs/{job_id}/runs").status_code == 200
+
+    # 5. Invalid job_id, limit, and tampered cursor rejected with 422
+    _assert_error_envelope(client.get("/api/v1/jobs/not-a-uuid/runs"), 422, "VALIDATION_ERROR")
+    _assert_error_envelope(client.get(f"/api/v1/jobs/{job_id}/runs?limit=0"), 422, "VALIDATION_ERROR")
+    _assert_error_envelope(client.get(f"/api/v1/jobs/{job_id}/runs?limit=101"), 422, "VALIDATION_ERROR")
+    _assert_error_envelope(client.get(f"/api/v1/jobs/{job_id}/runs?cursor=tampered"), 422, "VALIDATION_ERROR")
+
+
 def test_duplicate_file_batch_validation_and_storage_traversal_guards(tmp_path, monkeypatch):
     from datetime import datetime, timezone
     from app.auth.sessions import SessionIdentity
@@ -1122,6 +1284,19 @@ def test_pg_v1_end_to_end_auth_rbac_jobs_runs_pagination_top_n_exports_and_revis
         status_top2 = hm_client.get(f"/api/v1/runs/{run_id}?top_n=2", base_url="https://localhost")
         assert status_top2.status_code == 200
         assert len([c for c in status_top2.get_json()["candidates"] if c["status"] == "ranked"]) == 2
+
+        # 5b. GET /jobs/{id}/runs returns job-scoped evaluation run history
+        runs_hist = hm_client.get(f"/api/v1/jobs/{job_id}/runs", base_url="https://localhost")
+        assert runs_hist.status_code == 200
+        runs_body = runs_hist.get_json()
+        assert runs_body["job_id"] == job_id
+        assert runs_body["workspace_id"] == str(ws_id)
+        assert any(
+            r["run_id"] == run_id and r["status"] == "partial" and r["total_reviewed"] == 2 and r["failed_count"] == 1
+            for r in runs_body["runs"]
+        )
+        assert "idempotency_key" not in runs_hist.get_data(as_text=True)
+        assert "request_fingerprint" not in runs_hist.get_data(as_text=True)
 
         # 6. GET /jobs/{id}/applications: cursor pagination (limit=1..100), filters, includes needs_attention
         for invalid_lim in (0, -1, 101):

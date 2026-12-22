@@ -1183,6 +1183,120 @@ def manage_job_grants(job_id_raw: str, target_uid_raw: Optional[str] = None) -> 
 # ---------------------------------------------------------------------------
 
 
+@v1_bp.route("/jobs/<job_id_raw>/runs", methods=["GET"])
+def list_job_runs(job_id_raw: str) -> Response:
+    try:
+        session, raw_token = _get_session_and_token()
+        ws_id = _resolve_target_workspace_id(session)
+        job_id = _parse_uuid(job_id_raw, "job_id")
+        expected_rev = _resolve_expected_permission_revision()
+        settings = get_settings()
+
+        limit = _parse_optional_int(request.args.get("limit"), "limit", min_val=1, max_val=100)
+        if limit is None:
+            limit = 20
+
+        filters_digest = hashlib.sha256(
+            json.dumps({"endpoint": "job_runs"}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+
+        cursor_raw = (request.args.get("cursor") or "").strip() or None
+        cursor_ts: Optional[datetime] = None
+        cursor_id: Optional[uuid.UUID] = None
+        if cursor_raw is not None:
+            try:
+                cursor_ts, cursor_id = decode_app_cursor(
+                    cursor_raw,
+                    workspace_id=ws_id,
+                    job_id=job_id,
+                    filters_digest=filters_digest,
+                    settings=settings,
+                )
+            except (ValueError, KeyError) as exc:
+                raise ValidationRbacError(str(exc)) from exc
+
+        engine = get_auth_engine(settings)
+        with engine.begin() as conn:
+            gate = verify_and_bind_workspace_context(
+                conn,
+                raw_token=raw_token,
+                method=request.method,
+                provided_csrf=None,
+                target_workspace_id=ws_id,
+                settings=settings,
+                expected_permission_revision=expected_rev,
+                job_id=job_id,
+            )
+            is_restricted = _load_job_flags(conn, ws_id, job_id)
+            if is_restricted and gate.job_grant is None:
+                raise ResourceNotFoundError("Job not found.")
+
+            clauses = ["workspace_id = :ws_id", "job_id = :job_id"]
+            params: Dict[str, Any] = {"ws_id": ws_id, "job_id": job_id, "lim_plus_one": limit + 1}
+            if cursor_ts is not None and cursor_id is not None:
+                clauses.append("(created_at, id) < (:cursor_ts, :cursor_id)")
+                params["cursor_ts"] = cursor_ts
+                params["cursor_id"] = cursor_id
+
+            where_sql = " AND ".join(clauses)
+            rows = conn.execute(
+                text(
+                    f"""
+                    SELECT id, job_version_id, status, provider, model,
+                           total_submitted, total_reviewed, failed_count,
+                           created_at, completed_at
+                    FROM public.evaluation_runs
+                    WHERE {where_sql}
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT :lim_plus_one
+                    """
+                ),
+                params,
+            ).all()
+
+            has_more = len(rows) > limit
+            page_rows = rows[:limit]
+            next_cursor: Optional[str] = None
+            if has_more and page_rows:
+                last_row = page_rows[-1]
+                next_cursor = encode_app_cursor(
+                    workspace_id=ws_id,
+                    job_id=job_id,
+                    created_at_iso=last_row[8].isoformat(),
+                    app_id=last_row[0],
+                    filters_digest=filters_digest,
+                    settings=settings,
+                )
+
+            return _json_ok(
+                {
+                    "workspace_id": str(ws_id),
+                    "job_id": str(job_id),
+                    "permission_revision": gate.workspace.permission_revision,
+                    "runs": [
+                        {
+                            "run_id": str(r[0]),
+                            "job_version_id": str(r[1]),
+                            "status": str(r[2]),
+                            "provider": str(r[3]),
+                            "model": str(r[4]),
+                            "total_submitted": int(r[5]),
+                            "total_reviewed": int(r[6]),
+                            "failed_count": int(r[7]),
+                            "created_at": r[8].isoformat() if r[8] is not None else None,
+                            "completed_at": r[9].isoformat() if r[9] is not None else None,
+                            "status_url": f"/api/v1/runs/{r[0]}",
+                        }
+                        for r in page_rows
+                    ],
+                    "next_cursor": next_cursor,
+                    "has_more": has_more,
+                }
+            )
+    except Exception as exc:
+        return _handle_rbac_or_db_error(exc)
+
+
 @v1_bp.route("/jobs/<job_id_raw>/runs", methods=["POST"])
 def submit_evaluation_run(job_id_raw: str) -> Response:
     try:
