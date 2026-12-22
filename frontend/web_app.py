@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List
 
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request, send_from_directory
 from werkzeug.utils import secure_filename
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +25,7 @@ if str(ROOT) not in sys.path:
 
 from app.api.v1 import v1_bp  # noqa: E402
 from app.auth import register_auth_blueprint  # noqa: E402
-from app.config import get_settings, override  # noqa: E402
+from app.config import get_settings, scoped_settings  # noqa: E402
 from app.pipeline import CandidateResult, RunResult, run  # noqa: E402
 from app.reporting.export import (  # noqa: E402
     RANKING_COLUMNS,
@@ -193,6 +193,12 @@ def _serialize_outcome(outcome: RunResult, run_id: str, top_n: int) -> Dict[str,
     }
 
 
+@app.get("/web/")
+@app.get("/web/<path:filename>")
+def original_site(filename="index.html"):
+    return send_from_directory(ROOT / "Frontend Web", filename)
+
+
 @app.route("/")
 def index():
     settings = get_settings()
@@ -212,19 +218,16 @@ def index():
 def api_config():
     provider = request.args.get("provider")
     model = request.args.get("model")
-    if provider:
-        settings = override(provider=provider, model=model or None)
-    else:
-        settings = get_settings()
-    return jsonify(
-        {
-            "provider": settings.provider,
-            "model": settings.model_name(),
-            "configured": settings.is_configured(),
-            "has_openai_key": bool(settings.openai_api_key),
-            "has_anthropic_key": bool(settings.anthropic_api_key),
-        }
-    )
+    with scoped_settings(provider=provider, model=model or None) as settings:
+        return jsonify(
+            {
+                "provider": settings.provider,
+                "model": settings.model_name(),
+                "configured": settings.is_configured(),
+                "has_openai_key": bool(settings.openai_api_key),
+                "has_anthropic_key": bool(settings.anthropic_api_key),
+            }
+        )
 
 
 @app.route("/api/sample-jd", methods=["GET"])
@@ -239,13 +242,20 @@ def api_sample_jd():
 def api_evaluate():
     provider = (request.form.get("provider") or "mock").strip().lower()
     model = (request.form.get("model") or "").strip() or None
+    with scoped_settings(provider=provider, model=model):
+        with tempfile.TemporaryDirectory(dir=UPLOAD_ROOT) as directory:
+            return _evaluate_with_settings(Path(directory))
+
+
+def _evaluate_with_settings(session_dir: Path):
+    settings = get_settings()
+    provider = settings.provider
     enrich = request.form.get("enrich", "true").lower() in ("true", "1", "yes", "on")
     try:
         top_n = max(3, min(50, int(request.form.get("top_n", 10))))
     except ValueError:
         top_n = 10
 
-    settings = override(provider=provider, model=model)
     if not settings.is_configured():
         env_key = "OPENAI_API_KEY" if provider == "openai" else "ANTHROPIC_API_KEY"
         return (
@@ -256,9 +266,6 @@ def api_evaluate():
             ),
             400,
         )
-
-    session_dir = UPLOAD_ROOT / uuid.uuid4().hex[:10]
-    session_dir.mkdir(parents=True, exist_ok=True)
 
     jd_text = (request.form.get("jd_text") or "").strip()
     jd_file = request.files.get("jd_file")

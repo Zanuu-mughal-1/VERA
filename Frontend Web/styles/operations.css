@@ -1,0 +1,101 @@
+.work:has(.ops){font-family:"Segoe UI",Arial,sans-serif;color:#18191a;--green:#087655;--line:#e7eae8}
+.work:has(.ops) header{height:57px;font-size:15px}
+.work:has(.ops) main{padding:0 clamp(18px,3vw,44px) 70px}
+.ops{font-size:15px}
+.ops .rtabs{flex-wrap:wrap;gap:0 23px}
+.ops h1{font-size:29px;letter-spacing:-.036em}
+.ops h2{font-size:18px;letter-spacing:-.018em}
+.ops small{font-size:13px;color:#68716c}
+.ops .btn,.opActions button{font:600 14px "Segoe UI",sans-serif;min-height:39px;padding:8px 14px;border-radius:10px}
+.ops .primary{background:#19191c;color:#fff;border-color:#19191c}
+.ops .primary:hover{background:var(--green)}
+.opHead,.opBar,.opRow,.opActions,.opMetrics small,.opCheck,.otag{display:flex;align-items:center;gap:12px}
+.opHead,.opBar,.opMetrics small{justify-content:space-between;flex-wrap:wrap}
+.opHead{margin:26px 0 22px}
+.opHead p{font-size:14px;margin-top:6px}
+.opHead>div,.opBar h2,.opGrid>div,.opRow>div{min-width:0;overflow-wrap:anywhere}
+.opGrid,.opMetrics,.ops.settings{display:grid;grid-template-columns:minmax(0,1.13fr) minmax(0,1fr);gap:20px;align-items:start}
+.opMetrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin-bottom:24px;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.opMetrics a{padding:20px 22px;border-right:1px solid var(--line);min-height:100%;overflow-wrap:anywhere}
+.opMetrics a:hover,.opRow:hover{background:#f6faf7}
+.opMetrics a:last-child{border:0}
+.opMetrics b{display:block;font-size:30px;font-weight:600;letter-spacing:-.04em;margin-top:6px}
+.opMetrics a:first-child b{color:var(--green)}
+.opCard{border:1px solid var(--line);border-radius:15px;background:white;overflow:hidden;margin-bottom:20px}
+.opBar{padding:17px 21px;border-bottom:1px solid var(--line)}
+.opRow,.opActions{padding:15px 21px;border-bottom:1px solid #eef1ef}
+.opActions{flex-wrap:wrap}
+.opRow:last-child,.opActions:last-child{border:0}
+.opRow>div:first-of-type{flex:1}
+.opRow strong{font-weight:600}
+.opRow small{margin-top:3px}
+.otag{display:inline-flex;gap:5px;font-size:13px;font-weight:500;background:#ebf8f1;color:#10684a;border-radius:7px;padding:5px 10px}
+.opNarrow{max-width:770px;margin-top:24px}
+.ops input,.ops textarea,.ops select{width:100%}
+.ops :is(input,textarea,select):focus{border-color:#67a58c}
+.ops form label,.ops textarea{font-size:15px}
+.ops form label{min-width:0}
+.ops form .opCheck{display:flex;margin:12px 0}
+.ops .opCheck input{width:16px;accent-color:var(--green)}
+.ohint{display:block;line-height:1.6}
+.opCard>.ohint{padding:0 22px 20px}
+.opWarn{color:#ac3829;margin-top:15px}
+.agentIntro,.assistantBox{margin:clamp(28px,6vh,80px) auto;max-width:740px;text-align:center}
+.agentIntro h1,.assistantBox>h1{font-size:clamp(29px,3vw,40px);letter-spacing:-.048em;margin:14px 0}
+.agentMark{display:grid;place-items:center;margin:auto;width:60px;height:60px;border-radius:20px;color:#11382b;background:radial-gradient(at 33% 20%,#dfffa3,#b6f88c 60%,#66e3a4);box-shadow:0 5px 24px #87d58d2e;transform:rotate(-7deg)}
+.agentMark svg{transform:rotate(7deg)}
+.agentIntro form,.assistantBox form{background:#fff;border:1px solid #c6ded2;box-shadow:0 7px 28px #142f2110;border-radius:20px;margin:26px auto 15px;text-align:left}
+.agentIntro form:focus-within,.assistantBox form:focus-within{border-color:#439b74}
+.agentIntro label:first-child,.assistantBox form label{font-size:0}
+.agentIntro textarea,.assistantBox textarea{font-size:17px;border:none;padding:0;outline:none;resize:vertical}
+.agentIntro form label:nth-child(2){display:flex;align-items:center;gap:14px;font-weight:400;color:#57665e;flex-wrap:wrap}
+.agentIntro select{width:auto;max-width:100%}
+.agentIntro .actions,.assistantBox .actions{padding-top:14px;border-top:1px solid var(--line)}
+.agentIntro .actions button:first-child,.assistantBox .actions button:first-child{margin-right:auto}
+.assistantBox .opHead{text-align:left}
+.bubbleQ,.bubbleA{text-align:left;overflow-wrap:anywhere;white-space:pre-wrap}
+.bubbleQ{margin:26px 0 12px auto;padding:14px 20px;background:#ecf8f1;border-radius:18px 18px 3px 18px;max-width:85%;width:fit-content}
+.bubbleA article{padding:12px 0}
+.bubbleA .actions{justify-content:flex-start}
+.bubbleA .see{border:1px solid var(--line);border-radius:8px;padding:7px 10px;white-space:normal}
+.opBarChart{display:grid;grid-template-columns:minmax(80px,1fr) 1.6fr auto;gap:14px;align-items:center;padding:14px 20px;border-bottom:1px solid #f0f2f1;font-size:14px;overflow-wrap:anywhere}
+.opBarChart>div{height:10px;background:#ecf4ef;border-radius:6px}
+.opBarChart i{display:block;background:#19916e;height:100%;border-radius:inherit}
+.opBarChart:nth-child(odd) i{background:#60b99c}
+.reports .charttotal{margin-top:18px}
+.ops.settings{grid-template-columns:196px minmax(0,760px);gap:32px;padding-top:24px}
+.opSettings{min-width:0}
+.opSettings .opHead{margin-top:0}
+.opNav{display:grid;gap:3px;border-right:1px solid var(--line);padding-right:16px}
+.opNav a{padding:8px 12px;border-radius:8px;font-size:14px}
+.opNav a:hover,.opNav .selected{background:#eaf6ef;color:var(--green);font-weight:600}
+.rail nav{scrollbar-gutter:stable}
+@media(max-width:1150px){.opGrid{display:block}.ops.settings{grid-template-columns:165px minmax(0,1fr);gap:18px}.opMetrics a{padding:14px}}
+@media(max-width:720px){
+.work:has(.ops) main{padding:0 14px 50px}
+.ops.settings{display:block;padding-top:12px}
+.opNav{grid-template-columns:repeat(3,minmax(0,1fr));border-right:0;padding:0 0 12px;border-bottom:1px solid var(--line);margin-bottom:20px}
+.opNav a{font-size:13px;padding:6px 4px;text-align:center;overflow-wrap:anywhere}
+.ops .rtabs{gap:0 16px;margin-bottom:18px}
+.ops .rtabs a{font-size:13px;padding:10px 0}
+.ops h1{font-size:25px}
+.ops .btn{font-size:13px;min-height:36px;padding:7px 10px;white-space:normal}
+.opHead{margin:16px 0}
+.opBar,.opRow,.ops form{padding:14px}
+.opRow{flex-wrap:wrap}
+.opRow>div:first-of-type{min-width:50%}
+.opRow>.actions{flex-wrap:wrap}
+.opMetrics{grid-template-columns:1fr 1fr}
+.opMetrics a{border-bottom:1px solid var(--line)}
+.opMetrics b{font-size:25px}
+.ops .pair{display:block}
+.ops textarea,.ops input{font-size:16px}
+.ops .agentIntro form label:first-child,.ops .assistantBox form label{font-size:0}
+.agentIntro .actions,.assistantBox .actions{gap:6px}
+.agentIntro .actions button:first-child,.assistantBox .actions button:first-child{margin:0}
+.opBarChart{padding:12px}
+}
+
+
+.rail nav{scrollbar-width:thin;scrollbar-gutter:auto}.rail nav a{gap:10px;font-size:15px;padding-inline:10px}.reports .gridline span{white-space:nowrap;overflow-wrap:normal}.reports .opGrid>div{overflow-wrap:normal}.opCard .opRow strong{overflow-wrap:anywhere}
+@media(max-width:1080px){.rail nav a{gap:7px;font-size:14px;padding-inline:7px}}
