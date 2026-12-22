@@ -13,12 +13,41 @@ depends_on = None
 def upgrade() -> None:
     op.execute("""
         DO $$ BEGIN
-            IF pg_catalog.current_database() <> 'vera_signup_test' THEN
-                RAISE EXCEPTION 'Basic registration migration is restricted to vera_signup_test';
+            IF pg_catalog.current_database() <> 'vera_signup_test'
+               AND pg_catalog.current_setting('vera.registration_allow_db', true) IS DISTINCT FROM pg_catalog.current_database() THEN
+                RAISE EXCEPTION 'Basic registration migration is restricted to vera_signup_test unless explicitly authorized for current_database()';
             END IF;
             IF NOT EXISTS (SELECT 1 FROM public.alembic_version
-                           WHERE version_num = '0002a_rls_reader_users_columns') THEN
-                RAISE EXCEPTION 'Basic registration stream requires the core Alembic baseline at 0002a_rls_reader_users_columns';
+                           WHERE version_num IN (
+                               '0002a_rls_reader_users_columns',
+                               '0003_b03_data_foundation',
+                               '0004_b04_retrieval',
+                               '0005_b04_relationship_integrity'
+                           )) THEN
+                RAISE EXCEPTION 'Basic registration stream requires a supported core Alembic revision (0002a_rls_reader_users_columns through 0005_b04_relationship_integrity)';
+            END IF;
+            IF pg_catalog.to_regclass('public.users') IS NULL
+               OR pg_catalog.to_regclass('vera_security.user_sessions') IS NULL
+               OR pg_catalog.to_regclass('public.audit_logs') IS NULL
+               OR NOT EXISTS (
+                   SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = 'public' AND table_name = 'users' AND column_name IN ('id', 'email', 'password_hash')
+                   HAVING pg_catalog.count(*) = 3
+               )
+               OR NOT EXISTS (
+                   SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = 'vera_security' AND table_name = 'user_sessions'
+                     AND column_name IN ('user_id', 'session_token_hash', 'csrf_token')
+                   HAVING pg_catalog.count(*) = 3
+               )
+               OR NOT EXISTS (
+                   SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = 'public' AND table_name = 'audit_logs'
+                     AND column_name IN ('workspace_id', 'actor_user_id', 'action', 'resource_type', 'resource_id', 'trace_id', 'metadata_json')
+                   HAVING pg_catalog.count(*) = 7
+               )
+               OR pg_catalog.to_regprocedure('vera_security.is_active_workspace_member(uuid)') IS NULL THEN
+                RAISE EXCEPTION 'Required core tables, columns, or helper functions for basic registration are missing';
             END IF;
             IF pg_catalog.to_regclass('vera_security.basic_registration_rate_buckets') IS NOT NULL THEN
                 RAISE EXCEPTION 'Basic registration rate table already exists; refusing to adopt or overwrite it';

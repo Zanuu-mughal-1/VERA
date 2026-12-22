@@ -7,8 +7,9 @@ DECLARE
     v_security_owner pg_catalog.pg_roles%ROWTYPE;
     v_installer_superuser boolean;
 BEGIN
-    IF pg_catalog.current_database() <> 'vera_signup_test' THEN
-        RAISE EXCEPTION 'Refusing basic registration installation outside vera_signup_test';
+    IF pg_catalog.current_database() <> 'vera_signup_test'
+       AND pg_catalog.current_setting('vera.registration_allow_db', true) IS DISTINCT FROM pg_catalog.current_database() THEN
+        RAISE EXCEPTION 'Refusing basic registration installation outside vera_signup_test unless vera.registration_allow_db matches current_database()';
     END IF;
     SELECT * INTO v_security_owner FROM pg_catalog.pg_roles WHERE rolname = 'vera_security_owner';
     IF NOT FOUND OR v_security_owner.rolsuper OR v_security_owner.rolbypassrls OR v_security_owner.rolcreatedb
@@ -20,11 +21,17 @@ BEGIN
     IF NOT COALESCE(v_installer_superuser, false) THEN
         RAISE EXCEPTION 'Basic registration installer must run as a PostgreSQL superuser to set the exact routine owner and grants';
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM public.alembic_version WHERE version_num = '0002a_rls_reader_users_columns')
+    IF NOT EXISTS (SELECT 1 FROM public.alembic_version
+                   WHERE version_num IN (
+                       '0002a_rls_reader_users_columns',
+                       '0003_b03_data_foundation',
+                       '0004_b04_retrieval',
+                       '0005_b04_relationship_integrity'
+                   ))
        OR NOT EXISTS (SELECT 1 FROM public.vera_registration_alembic_version
                       WHERE version_num = 'reg_0001_basic_registration')
        OR pg_catalog.to_regclass('vera_security.basic_registration_rate_buckets') IS NULL THEN
-        RAISE EXCEPTION 'Expected core revision 0002a and registration-only revision reg_0001_basic_registration';
+        RAISE EXCEPTION 'Expected supported core revision (0002a through 0005) and registration-only revision reg_0001_basic_registration';
     END IF;
     IF NOT pg_catalog.has_column_privilege('vera_security_owner', 'public.users', 'email', 'INSERT')
        OR NOT pg_catalog.has_column_privilege('vera_security_owner', 'public.users', 'password_hash', 'INSERT')
