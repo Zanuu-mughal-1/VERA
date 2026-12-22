@@ -1,0 +1,136 @@
+:root{--side:clamp(226px,16vw,268px)}
+.rail{padding:0 16px 0 7px}
+.rail .brand{height:59px}
+.rail .org{margin-bottom:16px}
+.rail nav a,.otherTools summary{display:flex;align-items:center;gap:14px;padding:0 12px;min-height:39px;color:#27272a;font-size:16px;font-weight:500;cursor:pointer;list-style:none;border-radius:9px}
+.rail nav a.current{font-weight:600;background:#f4f5f6}
+.rail nav label{margin:19px 10px 7px}
+.rail em{font-size:12px;background:#f6f6f7;border-radius:12px}
+.otherTools summary svg:last-child{margin-left:auto}
+.otherTools[open] summary svg:last-child{transform:rotate(180deg)}
+.otherTools summary:hover{background:#f5f6f6}
+.otherTools summary::-webkit-details-marker{display:none}
+.otherTools summary{color:#696b70}
+.rail .rail-user{margin:0 0 10px;padding:12px 9px}
+.home-view .work,.analytics{font-family:"Segoe UI",Arial,sans-serif;color:#161618;--sub:#707175;--line:#ececee;--green:#047656}
+.home-view .work header,.analytics header{height:59px;font-size:15px}
+.home-view .panel,.home-view .metric{box-shadow:none;border-radius:16px}
+.home-view .metric .tile{background:transparent;color:#88898e;width:auto;height:auto}
+.home-view .metric .flex{color:#717277;gap:8px}
+.home-view .metric .flex>svg{display:none}
+.home-view .metric strong{margin-top:7px}
+.home-view .primary{background:#18181a}
+.home-view .gridline{border-top-style:solid}
+.home-view .gridline span{white-space:nowrap}
+.analytics header{padding:0 15px 0 26px;gap:10px}
+.breadcrumb,.reportActions,.reportActions label,.reportActions button,.newReport,.numbers section>div,.numbers small,.trendHead,.trendHead span,.talk,.key,.reportFoot,.reportFoot a,#modal [data-analytics]{display:flex;align-items:center}
+.breadcrumb{gap:9px;color:#747478}
+.breadcrumb h1{font-size:16px;letter-spacing:0;color:#171719}
+.reportActions{margin-left:auto;gap:11px}
+.reportActions label,.reportActions button,.newReport,#modal [data-analytics]{gap:10px;justify-content:center;font-weight:600;color:#171719;background:#fff;border:1px solid #e0e1e3;border-radius:11px;padding:0 16px;height:42px;box-shadow:0 1px 3px #00000004}
+.reportActions label{position:relative;color:#88898f;padding:0}
+.reportActions label svg{position:absolute;left:14px;pointer-events:none}
+.reportActions select{width:100%;height:100%;background:transparent;appearance:none;padding:0 14px 0 40px;border:0;color:#343436}
+.reportActions button:hover,.reportActions label:hover,#modal [data-analytics]:hover{background:#f4f6f5}
+.newReport{background:#19191b;color:white;border-color:#19191b}
+.newReport:hover{color:#fff;background:#104c39}
+.analytics main{padding:26px 22px 48px 33px;max-width:1660px}
+.analytics section{border-radius:16px;border:1px solid var(--line);padding:18px 21px;min-width:0;box-shadow:0 1px 4px #14231d03}
+.numbers,.graphs{display:grid;gap:17px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.numbers section{padding:16px 20px;min-height:125px}
+.numbers section>div{gap:8px;color:var(--sub);font-size:15px}
+.numbers svg{color:#97999e}
+.numbers strong{font-size:34px;display:block;font-weight:700;letter-spacing:-.035em;line-height:1.22;margin:2px 0 4px}
+.numbers small{color:#707075;font-size:15px;gap:6px;font-weight:500}
+.numbers .up,.up svg{color:#047855;font-weight:600}
+.graphs{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);margin-top:19px}
+.graphs section{min-height:352px}
+.graphs h2{font-size:17px;font-weight:700;letter-spacing:-.01em;line-height:1.28}
+.graphs p{font-size:14px;line-height:1.4;color:#717175}
+.trendHead{align-items:flex-start;justify-content:space-between;gap:9px}
+.trendHead span{color:var(--green);background:#eefbf5;border:1px solid #c3eedf;gap:8px;font-weight:500;padding:4px 10px;border-radius:8px;font-size:14px}
+.trendChart{height:176px;position:relative;margin:48px 23px 40px 46px}
+.rule{position:absolute;width:100%;border-top:1px solid #ededee}
+.rule span,.monthLabel{position:absolute;font-size:13px;color:#838589}
+.rule span{right:calc(100% + 22px);transform:translateY(-52%)}
+.monthLabel{top:calc(100% + 16px);transform:translateX(-50%)}
+.trendChart svg{position:relative;overflow:visible}
+.pin{position:absolute;transform:translate(-50%,-50%);border:3px solid #00bc80;background:#fff;border-radius:50%;width:11px;height:11px}
+.pin b{position:absolute;bottom:13px;right:-7px;background:#0c231b;color:#8cf5c2;border-radius:7px;padding:3px 16px;font-size:14px;display:none}
+.pin:not(:last-child) b{right:auto;left:50%;transform:translateX(-50%)}
+.pin:last-child,.pin:hover,.pin:focus{background:#00bf80}
+.pin:last-child b,.pin:hover b,.pin:focus b{display:block}
+.trendChart:has(.pin:not(:last-child):is(:hover,:focus)) .pin:last-child b{display:none}
+.hBars{margin-top:10px}
+.hBars>div{display:grid;grid-template-columns:100px 1fr 38px;gap:13px;align-items:center;font-size:15px;line-height:22px;color:#262629}
+.hBars>div+div{margin-top:9px}
+.hBars strong{font-weight:600;text-align:right;color:#101012;font-variant-numeric:tabular-nums}
+.hBars>div>div,.hBars i{height:11px;border-radius:20px;background:#f1f1f2;display:block;min-width:6px}
+.lowerCharts{grid-template-columns:1fr 1fr;margin-top:17px}
+.lowerCharts section{min-height:243px}
+.talk{gap:27px;margin:15px 5px 0}
+.dial{position:relative;width:144px;aspect-ratio:1;flex:none;display:flex;flex-direction:column;justify-content:center;align-items:center}
+.dial svg{position:absolute;width:100%;inset:0}
+.dial b{font-size:30px;line-height:1;font-weight:700}
+.dial small{text-transform:uppercase;font-size:11px;letter-spacing:.06em;margin-top:6px}
+.key{font-size:15px;gap:12px;margin-bottom:9px}
+.key strong{font-weight:600}
+.key:before{content:'';width:13px;height:13px;border-radius:4px;background:#00bf80}
+.key+.key:before{background:#edf1f3}
+.reportFoot{justify-content:space-between;gap:10px;margin-top:17px;color:#76797b;font-size:13px}
+.reportFoot a{gap:6px;font-weight:600;color:#116748}
+@media(max-width:1460px){
+.rail nav a,.otherTools summary{font-size:15px;gap:10px;padding:0 10px}
+.analytics main{padding:22px}
+.analytics section{padding:16px}
+.numbers section>div{font-size:14px}
+.talk{gap:17px}
+}
+@media(max-width:1180px){
+.graphs{grid-template-columns:1.25fr 1fr}
+.lowerCharts{grid-template-columns:1fr 1fr}
+.numbers,.graphs{gap:12px}
+.numbers section>div{min-height:38px;line-height:1.22}
+.numbers strong{font-size:28px}
+.numbers small{font-size:13px}
+.analytics main{padding:16px}
+.trendHead span{display:none}
+.hBars>div{grid-template-columns:90px 1fr 30px;gap:8px;font-size:14px}
+.dial{width:115px}
+}
+@media(max-width:900px){:root{--side:245px}.analytics header{padding:0 12px}.reportActions{gap:6px}.reportActions button,.newReport{padding:0 10px}}
+@media(max-width:800px){
+.analytics header{height:auto;min-height:59px;flex-wrap:wrap;padding:10px 15px;gap:8px}
+.reportActions{width:100%;margin-left:0;flex-wrap:wrap}
+.reportActions label,.reportActions button,.newReport{height:37px;font-size:13px;gap:5px}
+.reportActions label svg{left:8px}
+.reportActions select{padding:0 8px 0 29px}
+.numbers{grid-template-columns:1fr 1fr}
+.graphs{grid-template-columns:100%;margin-top:12px}
+.graphs section{min-height:0}
+.analytics section{border-radius:12px;padding:14px}
+.numbers section>div{min-height:38px}
+.trendChart{margin:43px 14px 33px 32px;height:140px}
+.rule span{right:calc(100% + 10px)}
+.trendHead span{display:flex;font-size:12px}
+.lowerCharts section{min-height:0}
+.numbers strong{font-size:26px}
+.numbers small{font-size:12px}
+.talk{gap:15px;margin-inline:0}
+.analytics .reportFoot{flex-wrap:wrap}
+}
+@media(max-width:430px){
+.analytics main{padding:12px}
+.numbers,.graphs{gap:9px}
+.reportActions button,.newReport{padding:0 8px}
+.numbers section{padding:10px;min-height:116px}
+.numbers small{font-size:12px}
+.trendHead span{display:none}
+.dial{width:100px}.dial b{font-size:24px}
+.talk p{font-size:12px}.key{gap:7px;font-size:13px}
+.numbers section>div{font-size:13px}
+}
+@media(max-width:370px){.reportActions button svg,.newReport svg{display:none}.reportActions button,.newReport{padding:0 5px}.analytics header{padding-inline:9px}}
+
+
+@media(min-width:1461px){.analytics header{padding-bottom:6px}.reportActions select{min-width:159px}.rail .org{margin-bottom:12px}.rail nav label{margin-top:15px}.analytics section{padding-top:17px}.numbers section{padding-top:15px}.trendChart{margin-top:47px}}
