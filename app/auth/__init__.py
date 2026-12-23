@@ -27,6 +27,7 @@ from app.auth.sessions import (
     validate_auth_runtime_config,
     verify_csrf_token,
 )
+from app.auth.signup import count_invalid_request, register_user
 from app.config import get_settings
 
 auth_bp = Blueprint("api_v1_auth", __name__, url_prefix="/api/v1/auth")
@@ -34,7 +35,10 @@ auth_bp = Blueprint("api_v1_auth", __name__, url_prefix="/api/v1/auth")
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _AUTH_PREFIX = "/api/v1/auth"
 _API_V1_PREFIX = "/api/v1"
-_PUBLIC_API_V1_ROUTES = frozenset({("POST", "/api/v1/auth/login")})
+_PUBLIC_API_V1_ROUTES = frozenset({
+    ("POST", "/api/v1/auth/login"),
+    ("POST", "/api/v1/auth/register"),
+})
 _CSRF_EXEMPT_ROUTES = _PUBLIC_API_V1_ROUTES
 
 
@@ -348,3 +352,44 @@ def auth_workspace() -> Response:
         },
         200,
     )
+
+
+@auth_bp.route("/register", methods=["POST"])
+def auth_register() -> Response:
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        settings = get_settings()
+        ip = resolve_client_ip(request.remote_addr, request.headers.get("X-Forwarded-For"), settings)
+        try:
+            allowed, retry = count_invalid_request(client_ip=ip, subject="malformed", settings=settings)
+        except DBAPIError:
+            return api_error_response("AUTH_BACKEND_ERROR", "Registration service is temporarily unavailable.", 503, retryable=True)
+        if not allowed:
+            return api_error_response("RATE_LIMITED", "Too many registration attempts. Try again later.", 429,
+                                      retryable=True, headers={"Retry-After": str(max(1, retry))})
+        return api_error_response("INVALID_REQUEST", "Request body must be a JSON object.", 400)
+    settings = get_settings()
+    client_ip = resolve_client_ip(request.remote_addr, request.headers.get("X-Forwarded-For"), settings)
+    try:
+        result = register_user(
+            email_value=body.get("email"), password_value=body.get("password"),
+            client_ip=client_ip, settings=settings,
+        )
+    except DBAPIError:
+        return api_error_response("AUTH_BACKEND_ERROR", "Registration service is temporarily unavailable.", 503, retryable=True)
+    if result.outcome == "rate_limited":
+        return api_error_response("RATE_LIMITED", "Too many registration attempts. Try again later.", 429, retryable=True,
+                                  headers={"Retry-After": str(max(1, result.retry_after_seconds))})
+    if result.outcome == "error":
+        return api_error_response("AUTH_BACKEND_ERROR", "Registration service is temporarily unavailable.", 503, retryable=True)
+    if (result.outcome != "ok" or result.user_id is None
+            or not result.raw_session_token or not result.csrf_token):
+        return api_error_response("REGISTRATION_UNAVAILABLE", "Registration cannot be completed with these details.", 422)
+    response = _json_response({
+        "user": {"id": str(result.user_id)},
+        "active_workspace_id": None,
+        "csrf_token": result.csrf_token,
+        "expires_in": SESSION_TTL_SECONDS,
+    }, 201)
+    set_session_cookie(response, result.raw_session_token, settings)
+    return response
