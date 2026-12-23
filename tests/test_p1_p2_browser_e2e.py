@@ -527,3 +527,111 @@ def test_p2_evaluation_run_history_pagination_dedup_and_error_state(live_server_
         assert page_err.locator(f"#runs-list [data-run-id='{RUN_1}']").count() == 1
         assert page_err.locator("#load-more-runs").is_visible()
         browser.close()
+
+
+def test_job_access_summary_and_team_link_visibility(live_server_url: str) -> None:
+    with sync_api.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+
+        # 1. Interviewer: sees read-only summary with Export denied, NO grants panel, NO team link, NO writer controls
+        page_int = browser.new_page()
+        _install_api_mocks(
+            page_int,
+            ws_role="interviewer",
+            is_restricted=True,
+            job_grant={"job_role": "interviewer", "can_export": True},  # even if stale flag were true, UI denies
+        )
+        page_int.goto(f"{live_server_url}/web/workspace.html#job/{JOB_ID}")
+        page_int.wait_for_selector("#job-access-summary")
+        assert page_int.locator("#job-access-summary").inner_text() == "Your access: Interviewer · Read-only · Export denied"
+        assert page_int.locator("#grants-panel").count() == 0
+        assert page_int.locator("#manage-team-link").count() == 0
+        assert page_int.locator("#metadata").count() == 0
+        assert page_int.locator("#run").count() == 0
+        assert page_int.locator("#runs-list").is_visible()
+        page_int.close()
+
+        # 2. Job viewer: read-only summary
+        page_viewer = browser.new_page()
+        _install_api_mocks(
+            page_viewer,
+            ws_role="viewer",
+            is_restricted=True,
+            job_grant={"job_role": "job_viewer", "can_export": False},
+        )
+        page_viewer.goto(f"{live_server_url}/web/workspace.html#job/{JOB_ID}")
+        page_viewer.wait_for_selector("#job-access-summary")
+        assert page_viewer.locator("#job-access-summary").inner_text() == "Your access: Job viewer · Read-only · Export denied"
+        assert page_viewer.locator("#grants-panel").count() == 0
+        assert page_viewer.locator("#manage-team-link").count() == 0
+        page_viewer.close()
+
+        # 3. Job recruiter with export allowed: can edit, NO grants panel, NO team link
+        page_rec = browser.new_page()
+        _install_api_mocks(
+            page_rec,
+            ws_role="recruiter",
+            is_restricted=True,
+            job_grant={"job_role": "job_recruiter", "can_export": True},
+        )
+        page_rec.goto(f"{live_server_url}/web/workspace.html#job/{JOB_ID}")
+        page_rec.wait_for_selector("#job-access-summary")
+        assert page_rec.locator("#job-access-summary").inner_text() == "Your access: Job recruiter · Can edit · Export allowed"
+        assert page_rec.locator("#grants-panel").count() == 0
+        assert page_rec.locator("#manage-team-link").count() == 0
+        page_rec.close()
+
+        # 4. Hiring manager grant with workspace role recruiter or hiring_manager (rank > 1): sees grants panel AND #manage-team-link
+        for ws_role in ("recruiter", "hiring_manager"):
+            page_hm = browser.new_page()
+            _install_api_mocks(
+                page_hm,
+                ws_role=ws_role,
+                is_restricted=True,
+                job_grant={"job_role": "hiring_manager", "can_export": True},
+            )
+            page_hm.goto(f"{live_server_url}/web/workspace.html#job/{JOB_ID}")
+            page_hm.wait_for_selector("#job-access-summary")
+            assert page_hm.locator("#job-access-summary").inner_text() == "Your access: Hiring manager · Can edit · Export allowed"
+            page_hm.click("summary:has-text('Access & export grants')")
+            assert page_hm.locator("#grant").is_visible()
+            team_link = page_hm.locator("#manage-team-link")
+            assert team_link.is_visible()
+            assert team_link.get_attribute("href") == "#team"
+            page_hm.close()
+
+        # 4b. Hiring manager grant with workspace role interviewer or viewer (rank 1): sees grants panel, NO #manage-team-link
+        for ws_role in ("interviewer", "viewer"):
+            page_hm_low = browser.new_page()
+            _install_api_mocks(
+                page_hm_low,
+                ws_role=ws_role,
+                is_restricted=True,
+                job_grant={"job_role": "hiring_manager", "can_export": True},
+            )
+            page_hm_low.goto(f"{live_server_url}/web/workspace.html#job/{JOB_ID}")
+            page_hm_low.wait_for_selector("#job-access-summary")
+            page_hm_low.click("summary:has-text('Access & export grants')")
+            assert page_hm_low.locator("#grant").is_visible()
+            assert page_hm_low.locator("#manage-team-link").count() == 0
+            page_hm_low.close()
+
+        # 5. Owner / admin: sees grants panel AND #manage-team-link pointing to #team
+        for ws_role, expected_label in [("owner", "Hiring manager"), ("admin", "Hiring manager")]:
+            page_adm = browser.new_page()
+            _install_api_mocks(
+                page_adm,
+                ws_role=ws_role,
+                is_restricted=True,
+                job_grant={"job_role": "hiring_manager", "can_export": True},
+            )
+            page_adm.goto(f"{live_server_url}/web/workspace.html#job/{JOB_ID}")
+            page_adm.wait_for_selector("#job-access-summary")
+            assert page_adm.locator("#job-access-summary").inner_text() == f"Your access: {expected_label} · Can edit · Export allowed"
+            page_adm.click("summary:has-text('Access & export grants')")
+            team_link = page_adm.locator("#manage-team-link")
+            assert team_link.is_visible()
+            assert team_link.get_attribute("href") == "#team"
+            page_adm.close()
+
+        browser.close()

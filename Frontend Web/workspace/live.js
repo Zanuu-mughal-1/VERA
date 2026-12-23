@@ -248,6 +248,27 @@
       ${submit('Save draft')}</form>`);
   }
 
+  function describeJobAccess(job, ws) {
+    const labels = {
+      owner: 'Owner',
+      admin: 'Admin',
+      recruiter: 'Recruiter',
+      hiring_manager: 'Hiring manager',
+      job_recruiter: 'Job recruiter',
+      interviewer: 'Interviewer',
+      job_viewer: 'Job viewer',
+      viewer: 'Viewer',
+    };
+    const rawRole = job?.grant?.job_role || (!job?.is_restricted ? ws?.role : null);
+    const roleLabel = labels[rawRole] || (rawRole ? String(rawRole) : 'Restricted');
+    const modeLabel = canWriteForJob(job) ? 'Can edit' : 'Read-only';
+    const canExport = Boolean(
+      job?.grant && job.grant.job_role !== 'interviewer' && job.grant.can_export
+    );
+    const exportLabel = canExport ? 'Export allowed' : 'Export denied';
+    return `Your access: ${roleLabel} · ${modeLabel} · ${exportLabel}`;
+  }
+
   function renderGrantsPanel(grants, memberships, isOpen = false) {
     const activeMembers = memberships.filter(m => m.is_active);
     const emailById = new Map(memberships.map(m => [m.user_id, m.email]));
@@ -267,7 +288,10 @@
           <label class="choice"><input type="checkbox" name="can_export" value="true">Allow JSON export</label>
           ${submit('Save grant')}</form>`
       : '<article>No active workspace members available.</article>';
-    return `<details class="panel" id="grants-panel"${isOpen ? ' open' : ''}><summary>Access &amp; export grants</summary><p id="grant-status" aria-live="polite"></p>${rows || '<article>No job grants configured.</article>'}${grantForm}</details>`;
+    const teamLink = (WORKSPACE_ROLE_RANKS[workspace?.role] || 0) > 1
+      ? '<div class="actions"><a class="btn" id="manage-team-link" href="#team">Manage workspace members →</a></div>'
+      : '';
+    return `<details class="panel" id="grants-panel"${isOpen ? ' open' : ''}><summary>Access &amp; export grants</summary><p id="grant-status" aria-live="polite"></p>${rows || '<article>No job grants configured.</article>'}${grantForm}${teamLink}</details>`;
   }
 
   function renderRunRow(r) {
@@ -335,8 +359,9 @@
     const rows = page.applications.map(a => `<a class="row" href="#sources/${esc(a.application_id)}"><strong>${esc(a.display_label)}</strong>
       <span>${esc(a.stage)} · ${esc(a.latest_status || 'Pending')} · Score ${esc(a.latest_score ?? '—')} · Sources →</span></a>`).join('');
     const next = page.next_cursor ? link('#job/' + id + '/' + encodeURIComponent(page.next_cursor), 'Next page') : '';
+    const accessSummary = `<p id="job-access-summary">${esc(describeJobAccess(job, workspace))}</p>`;
     return heading(job.title, version ? `Version ${version.version} · ${version.status}` : job.status, link('#jobs','All jobs')) +
-      settings + grantsPanel + (writer ? panel('Evaluation', form) : '') + runsPanel + panel('Applications', (rows || '<article>No applications yet.</article>') + next);
+      accessSummary + settings + grantsPanel + (writer ? panel('Evaluation', form) : '') + runsPanel + panel('Applications', (rows || '<article>No applications yet.</article>') + next);
   }
 
   const WORKSPACE_ROLE_RANKS = {owner:4, admin:3, recruiter:2, hiring_manager:2, interviewer:1, viewer:1};
