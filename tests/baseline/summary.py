@@ -17,15 +17,19 @@ from typing import Any, Dict, List, Union
 
 PathLike = Union[str, Path]
 
-
 def sha256_of(path: PathLike) -> str:
-    """Fingerprint of a file. If a sample PDF changes, this changes."""
+    """Fingerprint a file consistently across platforms."""
+    file_path = Path(path)
+
+    if file_path.suffix.lower() == ".md":
+        content = file_path.read_text(encoding="utf-8")
+        return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
     digest = hashlib.sha256()
-    with open(path, "rb") as handle:
+    with open(file_path, "rb") as handle:
         for block in iter(lambda: handle.read(65536), b""):
             digest.update(block)
     return digest.hexdigest()
-
 
 def _requirement(req) -> Dict[str, Any]:
     return {
