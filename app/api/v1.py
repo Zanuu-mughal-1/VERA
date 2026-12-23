@@ -39,6 +39,7 @@ from app.auth.rbac import (
 )
 from app.auth.sessions import SessionIdentity, get_auth_engine
 from app.config import Settings, get_settings
+from app.reporting.run_export import run_export_to_csv, run_export_to_excel
 from app.services.persistence import (
     PersistenceReadCache,
     approve_job_version,
@@ -1718,6 +1719,11 @@ def export_run(run_id_raw: str) -> Response:
         run_id = _parse_uuid(run_id_raw, "run_id")
         expected_rev = _resolve_expected_permission_revision()
         req_top_n = _parse_optional_int(request.args.get("top_n"), "top_n", min_val=1, max_val=50)
+        export_format = (request.args.get("format") or "json").strip().lower()
+        if export_format not in ("json", "csv", "xlsx"):
+            raise ValidationRbacError(
+                f"Unsupported export format {export_format!r}; allowed: json, csv, xlsx."
+            )
 
         settings = get_settings()
         engine = get_auth_engine(settings)
@@ -1739,7 +1745,24 @@ def export_run(run_id_raw: str) -> Response:
             (payload.get("config_snapshot") or {}).get("top_n"), "top_n", min_val=1, max_val=50
         )
         eff_top_n = req_top_n if req_top_n is not None else snap_top_n
-        return _json_ok(_apply_top_n_presentation(payload, eff_top_n))
+        presented = _apply_top_n_presentation(payload, eff_top_n)
+        if export_format == "csv":
+            csv_bytes = run_export_to_csv(presented).encode("utf-8")
+            resp = make_response(csv_bytes, 200)
+            resp.headers["Content-Type"] = "text/csv; charset=utf-8"
+            resp.headers["Content-Disposition"] = f'attachment; filename="vera-run-{run_id}.csv"'
+            resp.headers["Cache-Control"] = "no-store"
+            return resp
+        if export_format == "xlsx":
+            xlsx_bytes = run_export_to_excel(presented)
+            resp = make_response(xlsx_bytes, 200)
+            resp.headers["Content-Type"] = (
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            )
+            resp.headers["Content-Disposition"] = f'attachment; filename="vera-run-{run_id}.xlsx"'
+            resp.headers["Cache-Control"] = "no-store"
+            return resp
+        return _json_ok(presented)
     except Exception as exc:
         return _handle_rbac_or_db_error(exc)
 
