@@ -217,7 +217,7 @@
     }).join('');
     const downloads = quick ? [['ranking_csv','Rankings CSV'],['requirements_csv','Requirements CSV'],['json','JSON'], ...(data.has_excel ? [['xlsx','Excel']] : [])]
       .map(([fmt,label]) => link('/api/export/' + encodeURIComponent(data.run_id) + '/' + fmt, label)).join('')
-      : '<button class="btn" id="export">Export JSON</button>';
+      : '<button class="btn" id="export">Export JSON</button><button class="btn" id="export-csv" data-export-format="csv">Export CSV</button><button class="btn" id="export-xlsx" data-export-format="xlsx">Export Excel</button>';
     const errors = (data.failed || []).map(f => `<article>${esc(f.name)} · ${esc(f.error)}</article>`).join('');
     return panel(`${data.total_reviewed} reviewed`, `<div class="actions">${downloads}</div>${candidates}${errors}`);
   }
@@ -788,6 +788,37 @@
       a.download = 'evaluation.json';
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+    if (button.dataset.exportFormat) action(button, async () => {
+      const runId = location.hash.split('/')[1];
+      const fmt = button.dataset.exportFormat;
+      const headers = {};
+      if (workspace) {
+        headers['X-Workspace-Id'] = workspace.workspace_id;
+        headers['X-Expected-Permission-Revision'] = String(workspace.permission_revision);
+      }
+      const response = await fetch(
+        base + '/runs/' + encodeURIComponent(runId) + '/export?format=' + encodeURIComponent(fmt),
+        {method: 'GET', headers, cache: 'no-store'}
+      );
+      if (response.status === 401) {
+        location.replace('sign-in.html');
+        throw new Error('Please sign in again.');
+      }
+      if (!response.ok) {
+        const errData = await response.json().catch(() => null);
+        throw new Error(errData?.error?.message || errData?.error || 'VERA could not export the evaluation.');
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get('Content-Disposition') || '';
+      const match = disposition.match(/filename="([^"]+)"/i);
+      const filename = match ? match[1] : `vera-run-${runId}.${fmt}`;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      notify(`${fmt.toUpperCase()} export downloaded.`);
     });
   });
   window.addEventListener('hashchange', render);
