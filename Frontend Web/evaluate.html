@@ -1,0 +1,135 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="script-src 'self';connect-src 'self';form-action 'none';object-src 'none';base-uri 'none'"><link rel="icon" type="image/svg+xml" href="media/vera-icon.svg"><title>CV Evaluator | VERA</title><link rel="stylesheet" href="media/1312f5e1f551a8.css"><link rel="stylesheet" href="styles/application-review.css"><link rel="stylesheet" href="preview.css"><link rel="stylesheet" href="styles/navigation.css"><script defer src="navigation.js"></script><link rel="stylesheet" href="styles/evaluate.css">
+<script defer src="evaluate.js"></script></head>
+<body><div data-site-header></div><div id="__next"><main class="c-jMNcwz c-zmHMP" style="background-color:white"><div></div>
+
+
+<section class="cv-hero c-kiCFfG">
+  <div class="c-eqnAdN"><div class="c-dyOxfk c-jxdTCW">
+    <p class="c-eyHtgU c-eyHtgU-dGXGZU-hero-light">VERA CV Evaluator</p>
+    <h1 class="c-gyPaDc">See how each CV matches<br class="c-bHSnq"> your job requirements.</h1>
+    <p class="c-lmLNfB c-lmLNfB-jxBGRf-variant-bodyLarge c-lmLNfB-bHwuwj-color-inherit c-lmLNfB-kppRkx-variant-body c-lmLNfB-jWOlel-variant-bodySmall c-kNisze">Compare up to 50 CVs against one job description. Review the evidence for each skill and spot gaps to explore in interviews.</p>
+    <div class="c-gZcXhj">
+      <a id="begin" class="c-kvnprx c-kvnprx-kViiF-variant-primaryDark c-kvnprx-enzzzC-size-large" href="#evaluator">Evaluate CVs</a>
+      <a class="c-kvnprx c-kvnprx-deEXrD-variant-lightCta c-kvnprx-enzzzC-size-large" href="#guide">How it works</a>
+    </div>
+  </div></div>
+</section>
+<div class="cv-stage">
+  <img src="media/b8fbf4d70e89aa.webp" alt="" class="cv-lines">
+  <div id="evaluator" aria-label="CV evaluation" role="region">
+  <div class="access"><span id="session" role="status">Checking workspace access…</span>
+    <a id="login" href="sign-in.html#evaluate" hidden>Sign in →</a>
+    <a id="setup" href="workspace.html" hidden>Open workspace →</a>
+  </div>
+  <div class="pair">
+    <section>
+      <h2><b>01</b> Job description</h2>
+      <fieldset id="job" disabled>
+        <div class="modes">
+          <button aria-pressed="true" id="fresh">New job</button>
+          <button aria-pressed="false" id="saved">Workspace job</button>
+        </div>
+        <div id="create">
+          <label class="drop">
+            <input id="document" type="file" accept=".pdf,.docx,.txt,.md">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Zm0 0v6h6M8 12h8m-8 4h5"/></svg>
+            <strong id="filename">Upload job description</strong>
+            <span>PDF, DOCX, TXT or MD · Up to 5 MB</span>
+          </label>
+          <button id="paste">Enter job details manually</button>
+          <form id="details" hidden>
+            <label>Job title<input id="title" required maxlength="255"></label>
+            <label>Job description<textarea id="description" rows="5" required maxlength="50000"></textarea></label>
+            <label>Required skills · one per line<textarea id="skills" rows="4" required></textarea></label>
+            <p>Check each skill before saving. VERA uses these as equally weighted requirements.</p>
+            <button class="cv-button">Save restricted draft</button>
+          </form>
+        </div>
+        <label id="choose" hidden>Open jobs<select id="jobs"></select></label>
+        <p id="version" role="status"></p>
+        <button id="approve" class="outline" hidden>Approve job version</button>
+        <a id="open" hidden>View job ↗</a>
+      </fieldset>
+      <p role="alert" id="jobError"></p>
+    </section>
+    <section>
+      <h2><b>02</b> Candidate CVs</h2>
+      <fieldset id="batch" disabled>
+        <div class="count"><span id="count">No CVs selected</span><button id="clear" hidden>Clear all</button></div>
+        <label class="drop">
+          <input type="file" multiple id="resumes" accept=".pdf,.docx">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-6 6 6-6 6 6M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></svg>
+          <strong>Upload candidate CVs</strong>
+          <span>PDF or DOCX · Up to 50 files, 50 MB total</span>
+        </label>
+        <ul id="files"></ul>
+        <p id="fileError" role="alert"></p>
+        <p>CVs stay in your browser until you start the evaluation.</p>
+      </fieldset>
+    </section>
+  </div>
+  <section class="run">
+    <div>
+      
+      <p id="status" role="status">Sign in to evaluate candidates.</p>
+      <label id="consent" hidden><input type="checkbox" id="confirm"><span id="terms"></span></label>
+      <p id="error" role="alert"></p>
+    </div>
+    <button class="cv-button" disabled id="start">Start evaluation →</button>
+  </section>
+  <noscript>Enable JavaScript to use the CV Evaluator.</noscript>
+
+  </div>
+</div>
+<section class="cv-guide" id="guide" aria-labelledby="guide-title">
+  <div class="c-eqnAdN c-fotckv"><div class="c-dyOxfk">
+    <p class="cv-label">How it works</p>
+    <h2 id="guide-title">From job description to shortlist.</h2>
+    <div class="cv-steps">
+      <article>
+        <div class="cv-preview" aria-hidden="true">
+          <div class="cv-panel">
+            <strong>Job description</strong>
+            <div class="cv-role"><small>Role</small><span>Data Analyst</span></div>
+            <div class="cv-skills"><small>Required skills</small><span>SQL</span><span>Python</span><span>Tableau</span></div>
+          </div>
+        </div>
+        <h3>Define the role.</h3>
+        <p>Upload a job description or choose an existing role. Agree on the required skills with your hiring manager.</p>
+      </article>
+      <article>
+        <div class="cv-preview" aria-hidden="true">
+          <div class="cv-panel">
+            <strong>Data Analyst <small>Skills matched</small></strong>
+            <div class="cv-match"><img src="media/2bbe48a500d0ff.webp" alt="">Elyse Bogdan <span>3 of 3</span></div>
+            <div class="cv-match"><img src="media/8076782585fc50.webp" alt="">Apurv Mishra <span>2 of 3</span></div>
+            <div class="cv-match"><img src="media/0c5daa46745660.webp" alt="">Violeta Moro <span>1 of 3</span></div>
+          </div>
+        </div>
+        <h3>Compare candidates.</h3>
+        <p>Add PDF or Word CVs and confirm the evaluation. VERA checks every CV against the same approved requirements.</p>
+      </article>
+      <article>
+        <div class="cv-preview" aria-hidden="true">
+          <div class="cv-panel">
+            <strong><img src="media/2bbe48a500d0ff.webp" alt="">Elyse Bogdan <span>✓ SQL</span></strong>
+            <div class="cv-evidence">
+              <small>CV excerpt</small>
+              “I <mark>wrote SQL queries</mark> to track weekly sales and built dashboards in Tableau.”
+            </div>
+          </div>
+        </div>
+        <h3>Review the evidence.</h3>
+        <p>Read the CV excerpts behind each match. Decide what to ask about and who to shortlist.</p>
+      </article>
+    </div>
+  </div></div>
+</section>
+<section class="vn-faq" id="faq" aria-labelledby="faq-title">
+  <h2 id="faq-title">FAQ</h2>
+  <details open><summary>Which files can I upload?</summary><div>Use a PDF, DOCX, TXT or Markdown job description up to 5 MB. For candidates, select up to 50 PDF or DOCX files under 50 MB in total.</div></details>
+  <details><summary>When are my files shared?</summary><div>VERA reads your job document on the server when you select it. CVs stay in your browser until you confirm the provider and start the evaluation.</div></details>
+  <details><summary>Why is Start evaluation unavailable?</summary><div>Sign in to a workspace with write access, choose an approved job and add at least one CV. Your workspace also needs an enabled AI provider and an active evaluation worker.</div></details>
+  <details><summary>Where can I find previous evaluations?</summary><div>Open <a href="workspace.html#jobs">Job Posts</a> in your workspace and select the job to view its evaluation history.</div></details>
+</section>
+</main></div><div data-site-footer></div></body></html>

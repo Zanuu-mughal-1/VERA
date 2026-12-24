@@ -40,6 +40,10 @@ function createRecruiting({store,job,person,active,move,save,go,render,ic,esc,av
  const state=p=>p.archived?'Archived':p.stage
  function view(r,t,k){
  init()
+ if(r==='sourcing' && sessionStorage.getItem('vera.sampleSearch')!==null){
+   query={...base,q:sessionStorage.getItem('vera.sampleSearch')}
+   sessionStorage.removeItem('vera.sampleSearch')
+ }
  route=r;page=t||menus[r][0][0];id=k
  if(last!==location.hash){picks.clear();limit=15;last=location.hash}
  const body=r==='sourcing'?source():r==='review'?review():outreach()

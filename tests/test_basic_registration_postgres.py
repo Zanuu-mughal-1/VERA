@@ -48,7 +48,11 @@ def registration_db():
             assert (db, user, bool(superuser), bool(can_set_owner)) == (
                 "vera_signup_test", "vera_test_admin", False, True
             )
-            assert core_revision == "0002a_rls_reader_users_columns"
+            # Matches the supported core revisions in dba_basic_registration_security.sql.
+            assert core_revision in {
+                "0002a_rls_reader_users_columns", "0003_b03_data_foundation",
+                "0004_b04_retrieval", "0005_b04_relationship_integrity",
+            }
             assert registration_revision == "reg_0001_basic_registration"
         with app.connect() as conn:
             assert conn.execute(text("SELECT current_database(), session_user")).one() == (

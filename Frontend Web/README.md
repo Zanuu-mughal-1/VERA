@@ -4,24 +4,15 @@ Use the `frontend` branch for website design changes. Commit each requested chan
 
 ## Run the original website
 
-From the repository root, install the dependencies in requirements.txt and run
-`python -m flask --app frontend.web_app run --port 8501`. Open
+For the [local Linux workspace](../docs/production/LOCAL.md), run
+`bash scripts/vera-local.sh` from the repository root on every start.
+This launches PostgreSQL and supplies Flask with the saved authentication settings.
+Use `python -m flask --app frontend.web_app run --port 8501` only if you configured
+the database and authentication secrets separately. Open
 [the website](http://127.0.0.1:8501/web/). On Windows, Run-VERA.cmd opens the same
-site on a free local port. Flask serves this directory directly. The previous
-analyzer remains at the server root.
+site on a free local port. Flask serves this directory directly.
 
-- [Quick review](http://127.0.0.1:8501/web/workspace.html#analyze) uses the standalone
-  evaluation and export APIs. Choose **Load sample job**, check **Use sample résumés**
-  and submit. The default provider is offline. Choosing a cloud provider sends
-  input to that provider. Quick review is outside workspace access controls.
-  Use synthetic files for local testing. Flask removes temporary uploads after review
-  and caches results in the server process.
-- [Sign in](http://127.0.0.1:8501/web/sign-in.html) uses existing pilot accounts.
-  The authenticated APIs require a migrated PostgreSQL database, DATABASE_URL,
-  distinct SESSION_SECRET_KEY and RATE_LIMIT_HMAC_KEY values, and a user with a
-  workspace membership. Use HTTPS for secure session cookies. See the
-  [API guide](../docs/B02_API.md) for permissions and worker setup.
-  An authorized worker must process queued evaluations with the same upload root.
-  No self-service registration endpoint exists.
-- [Sample workspace](http://127.0.0.1:8501/web/workspace.html?demo=1) keeps its
-  local browser data separate from server jobs and applications.
+Register through sign-up.html after installing the [registration routines](../docs/SIGNUP_REGISTRATION.md).
+An administrator grants workspace membership. See the [API guide](../docs/B02_API.md)
+for PostgreSQL, authentication and evaluation worker setup. With no provider
+key, AI review remains unavailable. Open the website through Flask.

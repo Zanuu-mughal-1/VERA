@@ -421,6 +421,7 @@ def test_sample_jd_route(client):
 
 
 def test_index_page_renders(client):
-    response = client.get("/")
+    response = client.get("/", follow_redirects=True)
+    assert response.request.path == "/web/"
     assert response.status_code == 200
     assert response.mimetype == "text/html"

@@ -778,7 +778,12 @@ def list_application_sources_checked(
         expected_permission_revision=expected_permission_revision,
     )
     app_row = conn.execute(
-        text("SELECT job_id FROM public.applications WHERE workspace_id = :ws_id AND id = :app_id"),
+        text("""
+            SELECT a.job_id, a.display_label, a.stage, j.title
+            FROM public.applications a
+            JOIN public.jobs j ON j.workspace_id = a.workspace_id AND j.id = a.job_id
+            WHERE a.workspace_id = :ws_id AND a.id = :app_id
+        """),
         {"ws_id": workspace_id, "app_id": application_id},
     ).one_or_none()
     if app_row is None:
@@ -809,6 +814,9 @@ def list_application_sources_checked(
     return {
         "application_id": str(application_id),
         "job_id": str(app_row[0]),
+        "display_label": app_row[1],
+        "stage": app_row[2],
+        "job_title": app_row[3],
         "sources": [
             {
                 "source_id": str(r[0]),

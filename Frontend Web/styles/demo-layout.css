@@ -6,15 +6,13 @@
   --demo-muted: #4c6559;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-areas: "logo logo" "intro form";
+  grid-template-areas: "intro form";
   gap: clamp(28px, 4vw, 48px) clamp(50px, 8.4vw, 120px);
   align-items: start;
   padding: clamp(40px, 5.2vw, 74px) max(48px, calc((100% - 1216px) / 2)) clamp(48px, 5.2vw, 74px);
   background: #fff;
   font-family: "Euclid Circular A", Arial, sans-serif;
 }
-.demo-home { grid-area: logo; display: inline-flex; justify-self: start; color: var(--demo-ink); }
-.demo-home svg { display: block; width: 116px; height: auto; }
 .demo-intro { grid-area: intro; align-self: center; }
 .demo-intro h1 { margin: 0 0 23px; font-size: clamp(37px, 3.8vw, 54px); line-height: 1.12; font-weight: 500; letter-spacing: -.045em; }
 .demo-intro p { margin: 0; max-width: 460px; color: var(--demo-muted); font-size: 19px; line-height: 1.55; }
@@ -35,7 +33,7 @@
 @media(max-width: 800px) {
   .demo-page-layout {
     grid-template-columns: minmax(0,1fr);
-    grid-template-areas: "logo" "intro" "form";
+    grid-template-areas: "intro" "form";
     gap: 32px;
     background: #fff;
     padding: 32px 24px 44px;

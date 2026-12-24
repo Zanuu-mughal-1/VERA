@@ -22,8 +22,8 @@ from app.db.session import bind_rls_context, create_rls_engine
 
 SESSION_COOKIE_NAME = "vera_session"
 SESSION_TTL_SECONDS = 28800  # 8 hours; aligned with vera_security.user_sessions.expires_at
-DEFAULT_MAX_LOGIN_FAILURES = 5
-DEFAULT_LOCKOUT_SECONDS = 900
+DEFAULT_MAX_LOGIN_FAILURES = 10
+DEFAULT_LOCKOUT_SECONDS = 120
 
 MIN_SECRET_LENGTH = 32
 MIN_SECRET_UNIQUE_CHARS = 12

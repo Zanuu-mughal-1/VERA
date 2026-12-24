@@ -1,22 +1,23 @@
 # VERA B02 Versioned Workspace API (`/api/v1`)
 
-Versioned, workspace-isolated backend API (`app/api/v1.py`, `app/services/run_uploads.py`, `app/auth/__init__.py`) backed by Minimal Pilot Auth, PostgreSQL `FORCE ROW LEVEL SECURITY`, and B02-T6 persistence. Legacy B01 routes (`/`, `/api/config`, `/api/sample-jd`, `/api/evaluate`, `/api/export/<run_id>/<fmt>`) remain completely separate and unchanged.
+Versioned, workspace-isolated backend API (`app/api/v1.py`, `app/services/run_uploads.py`, `app/auth/__init__.py`) backed by Minimal Pilot Auth, PostgreSQL `FORCE ROW LEVEL SECURITY`, and B02-T6 persistence. The website opens at `/web/`. Standalone evaluation, sample and process-cache export routes return HTTP 410 outside the offline test harness.
 
 ---
 
 ## 1. Authentication Flow, Cookies & CSRF
 
-- **No public registration, no JWT, no `flask.session`, and no challenge/rotation endpoints.** Users and initial workspaces are provisioned out-of-band via `scripts/bootstrap_b02.py` and `scripts/provision_user_b02.py`.
-- **Fail-Closed Runtime Config (`503 AUTH_UNAVAILABLE`)**: Missing `DATABASE_URL` or weak/missing/placeholder/duplicate `SESSION_SECRET_KEY` / `RATE_LIMIT_HMAC_KEY` fail closed with HTTP `503` across all `/api/v1/*` routes while keeping offline B01 routes operational.
+- [Registration](SIGNUP_REGISTRATION.md) creates a user and session. Operators still provision initial workspaces and membership.
+- **Fail-Closed Runtime Config (`503 AUTH_UNAVAILABLE`)**: Missing `DATABASE_URL` or weak/missing/placeholder/duplicate `SESSION_SECRET_KEY` / `RATE_LIMIT_HMAC_KEY` fail closed with HTTP `503` across all `/api/v1/*` routes.
 - **Session Cookie (`vera_session`)**:
   - Issued as a 256-bit CSPRNG opaque token stored in `vera_security.user_sessions` as `HMAC-SHA256(key=SESSION_SECRET_KEY, msg=token)`.
   - Attributes: `HttpOnly=True`, `Secure=True` in production (`SESSION_COOKIE_SECURE`, defaults `True`), `SameSite=Lax`, `Path=/`, `Max-Age=28800` (8 hours).
   - Rotating `SESSION_SECRET_KEY` immediately invalidates previously issued cookies (`401 UNAUTHENTICATED`).
 - **CSRF Protection**:
-  - Every authenticated mutating `/api/v1/*` request (`POST`, `PUT`, `PATCH`, `DELETE`) requires `X-CSRF-Token` matching the session's CSPRNG token via constant-time `hmac.compare_digest` (`403 CSRF_INVALID` otherwise). Only `POST /api/v1/auth/login` is exempt.
+  - Every authenticated mutating `/api/v1/*` request (`POST`, `PUT`, `PATCH`, `DELETE`) requires `X-CSRF-Token` matching the session's CSPRNG token via constant-time `hmac.compare_digest` (`403 CSRF_INVALID` otherwise). Public login, registration and recovery requests are exempt.
   - Spoofed `X-User-Id` headers are ignored; identity derives solely from the verified DB session.
 
 ### Auth Endpoints
+- `POST /api/v1/auth/recover` accepts `email`, `code` and `password`. The local operator issues a single-use code valid for 15 minutes. Recovery is rate limited and revokes existing sessions. Sign in again after success.
 - `POST /api/v1/auth/login` — Authenticates with trusted-proxy HMAC IP/account rate limiting (`429 RATE_LIMITED` + `Retry-After` on lockout; uniform `401 INVALID_CREDENTIALS` on invalid email/password), sets `vera_session`, and returns `user`, `active_workspace_id`, `csrf_token`, and `expires_in`.
 - `POST /api/v1/auth/logout` — CSRF-checked; immediately revokes the session row in PostgreSQL (`revoked_at = now()`) and clears the cookie.
 - `GET /api/v1/auth/me` — Returns authenticated `user`, `active_workspace_id`, `csrf_token`, `permission_revision`, `workspace_role`, and `expires_at`.
@@ -32,7 +33,11 @@ Versioned, workspace-isolated backend API (`app/api/v1.py`, `app/services/run_up
 - **Strict JSON Boolean Validation**: All JSON boolean parameters (`is_active`, `is_restricted`, `can_export`, `creator_can_export`) accept only native JSON `true`/`false`. Passing `"false"`, `"true"`, `0`, `1`, or `null` returns `422 VALIDATION_ERROR`.
 
 ### Endpoints
-- `GET /api/v1/workspaces` — Lists active workspaces for the authenticated session user.
+- `GET /api/v1/workspaces` — Lists active workspaces and the authenticated account’s unexpired invitations. The response includes `invitations_enabled`.
+- `POST /api/v1/workspaces/{ws_id}/invitations` accepts `user_id` and `role`. A successful request creates one seven-day in-app invitation for a registered account. Existing membership or an outstanding invitation returns 409.
+- `DELETE /api/v1/workspaces/{ws_id}/invitations/{id}` lets the sender withdraw a pending invitation. The membership list includes `sent_invitations`.
+- `POST /api/v1/invitations/{id}/accept` requires the recipient’s authenticated session and CSRF token. Acceptance checks the inviter’s current authority and consumes the invitation, creates membership, selects the workspace and records acceptance atomically. Unavailable, expired and previously used invitations return 404.
+- `GET /api/v1/applications?reference=CAND-1042` returns the job ID, title and stage for each matching application visible in the selected workspace.
 - `GET /api/v1/workspaces/{ws_id}/memberships` — Lists workspace members (for active members of `ws_id`).
 - `POST /api/v1/workspaces/{ws_id}/memberships` — Adds a workspace member (`{"user_id", "role"}`).
 - `PATCH /api/v1/workspaces/{ws_id}/memberships/{user_id}` — Updates role or `is_active` (`{"role", "is_active"}`), bumping `permission_revision`.
@@ -176,3 +181,9 @@ const runStatus = await fetch(submitted.status_url, {
   credentials: 'same-origin'
 }).then(r => r.json());
 ```
+
+## Paid evaluations
+
+Read `GET /api/config` for the configured provider and model. The endpoint never returns keys. A configured provider indicates that server credentials are present. The first paid submission can still fail if the credentials are invalid. Never submit automatically.
+
+An authenticated multipart submission to `POST /api/v1/jobs/<id>/runs` requires the displayed `provider`, `model` and `confirm_paid=true` for hosted inference. Keep the same idempotency key when retrying a submission. External enrichment defaults to off. A missing provider returns `503 AI_UNAVAILABLE` for valid input before storage and queueing. The worker checks the configured provider and model again before processing. No local model is included yet.

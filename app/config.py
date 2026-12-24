@@ -90,6 +90,11 @@ class Settings:
     trusted_proxy_cidrs: str = field(
         default_factory=lambda: _env("TRUSTED_PROXY_CIDRS")
     )
+    workspace_requests_enabled: bool = field(
+        default_factory=lambda: _env_bool("VERA_WORKSPACE_REQUESTS", False)
+    )
+    paid_workspace_ids: str = field(default_factory=lambda: _env("VERA_PAID_WORKSPACE_IDS"))
+
     rate_limit_hmac_key: str = field(
         default_factory=lambda: _env("RATE_LIMIT_HMAC_KEY")
     )

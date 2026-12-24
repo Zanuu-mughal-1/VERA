@@ -37,8 +37,10 @@ from app.auth.rbac import (
     record_audit_event,
     verify_and_bind_workspace_context,
 )
-from app.auth.sessions import SessionIdentity, get_auth_engine
+from app.auth.sessions import SessionIdentity, get_auth_engine, hash_session_token
 from app.config import Settings, get_settings
+from app.db.session import bind_rls_context
+from app.llm.availability import resolve_evaluation
 from app.reporting.run_export import run_export_to_csv, run_export_to_excel
 from app.services.persistence import (
     PersistenceReadCache,
@@ -418,10 +420,45 @@ def decode_app_cursor(
 # ---------------------------------------------------------------------------
 
 
+def _paid_access(settings: Settings, ws_id: uuid.UUID, slug: str) -> bool:
+    if not slug.startswith("self-"):
+        return True
+    return str(ws_id) in {item.strip() for item in settings.paid_workspace_ids.split(",")}
+
+
+def _first_workspace(conn, session, raw_token, settings, name=None):
+    return conn.execute(text("""
+        SELECT vera_security.first_workspace_request(:token, :csrf, :name)
+    """), {"token": hash_session_token(raw_token, settings),
+           "csrf": session.csrf_token, "name": name}).scalar_one()
+
+
+@v1_bp.route("/workspaces", methods=["POST"])
+def request_first_workspace() -> Response:
+    try:
+        session, raw_token = _get_session_and_token()
+        settings = get_settings()
+        if not settings.workspace_requests_enabled:
+            raise AuthorizationError("Workspace creation is disabled.")
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) != {"name"} or not isinstance(body["name"], str):
+            raise ValidationRbacError("Provide only a workspace name.")
+        name = body["name"].strip()
+        if not name or len(name) > 200 or not name.isprintable():
+            raise ValidationRbacError("Use a workspace name with 1 to 200 printable characters.")
+        with get_auth_engine(settings).begin() as conn:
+            pending = _first_workspace(conn, session, raw_token, settings, name)
+            if pending is None:
+                raise AuthorizationError("Check your existing workspace access.")
+        return _json_ok({"pending_workspace": pending}, 202)
+    except Exception as exc:
+        return _handle_rbac_or_db_error(exc)
+
+
 @v1_bp.route("/workspaces", methods=["GET"])
 def list_workspaces() -> Response:
     try:
-        session, _ = _get_session_and_token()
+        session, raw_token = _get_session_and_token()
         settings = get_settings()
         engine = get_auth_engine(settings)
         with engine.begin() as conn:
@@ -435,12 +472,32 @@ def list_workspaces() -> Response:
                     "FROM vera_security.list_user_workspaces()"
                 )
             ).all()
+            enabled = _invitations_enabled(conn)
+            invitations = []
+            if enabled:
+                invitations = [
+                    {"id": str(i.id), "name": i.workspace_name, "role": i.role,
+                     "expires_at": i.expires_at.isoformat()}
+                    for i in conn.execute(text("""
+                        SELECT id, workspace_name, role, expires_at
+                        FROM vera_security.workspace_invitations
+                        WHERE recipient=:uid AND expires_at > now() ORDER BY expires_at
+                    """), {"uid": session.user_id})
+                ]
+            pending = None
+            if not rows and settings.workspace_requests_enabled:
+                pending = _first_workspace(conn, session, raw_token, settings)
         return _json_ok(
             {
+                "invitations_enabled": enabled,
+                "invitations": invitations,
+                "can_request_workspace": pending is not None,
+                "pending_workspace": pending or None,
                 "workspaces": [
                     {
                         "workspace_id": str(r[0]),
                         "slug": str(r[1]),
+                        "paid_access": _paid_access(settings, r[0], str(r[1])),
                         "name": str(r[2]),
                         "role": str(r[3]),
                         "permission_revision": int(r[4]),
@@ -449,6 +506,136 @@ def list_workspaces() -> Response:
                 ]
             }
         )
+    except Exception as exc:
+        return _handle_rbac_or_db_error(exc)
+
+
+def _invitations_enabled(conn):
+    return conn.execute(text(
+        "SELECT to_regclass('vera_security.workspace_invitations') IS NOT NULL"
+    )).scalar_one()
+
+
+@v1_bp.post("/workspaces/<ws_id_raw>/invitations")
+def invite_member(ws_id_raw: str) -> Response:
+    try:
+        session, raw_token = _get_session_and_token()
+        settings = get_settings()
+        ws = _parse_uuid(ws_id_raw, "workspace_id")
+        body = _get_json_object()
+        recipient = _parse_uuid(body.get("user_id"), "user_id")
+        role = body.get("role")
+        if not isinstance(role, str):
+            raise ValidationRbacError("Choose a workspace role.")
+        with get_auth_engine(settings).begin() as conn:
+            gate = verify_and_bind_workspace_context(
+                conn, raw_token=raw_token, method="POST", settings=settings,
+                provided_csrf=request.headers.get("X-CSRF-Token"), target_workspace_id=ws,
+                expected_permission_revision=_resolve_expected_permission_revision(body),
+            )
+            assert_can_manage_membership(
+                actor_role=gate.workspace.role, target_current_role=None, target_new_role=role,
+                actor_user_id=session.user_id, target_user_id=recipient,
+            )
+            if not _invitations_enabled(conn):
+                raise AuthorizationError("Invitations are unavailable.")
+            params = dict(ws=ws, actor=session.user_id, uid=recipient, role=role)
+            conn.execute(text("""
+                DELETE FROM vera_security.workspace_invitations
+                WHERE workspace_id=:ws AND recipient=:uid AND expires_at <= now()
+            """), params)
+            invitation = conn.execute(text("""
+                INSERT INTO vera_security.workspace_invitations
+                    (workspace_id, workspace_name, inviter, recipient, role)
+                SELECT w.id, w.name, :actor, :uid, :role
+                FROM public.workspaces w JOIN public.users u ON u.id=:uid AND u.is_active
+                WHERE w.id=:ws AND NOT EXISTS (
+                    SELECT FROM public.workspace_memberships WHERE workspace_id=:ws AND user_id=:uid
+                ) ON CONFLICT DO NOTHING RETURNING id
+            """), params).scalar_one_or_none()
+            if not invitation:
+                raise RbacError("CONFLICT", "Check the account ID, membership and pending invitations.", 409)
+            record_audit_event(conn, workspace_id=ws, actor_user_id=session.user_id,
+                               action="invitation.created", resource_type="workspace_invitation",
+                               resource_id=str(invitation), metadata={"role": role})
+        return _json_ok({"id": str(invitation)}, 201)
+    except Exception as exc:
+        return _handle_rbac_or_db_error(exc)
+
+
+@v1_bp.delete("/workspaces/<uuid:workspace_id>/invitations/<uuid:invitation_id>")
+def revoke_invitation(workspace_id: uuid.UUID, invitation_id: uuid.UUID) -> Response:
+    """Only the active sender can withdraw their own outstanding offer."""
+    try:
+        session, token = _get_session_and_token()
+        settings = get_settings()
+        with get_auth_engine(settings).begin() as conn:
+            verify_and_bind_workspace_context(
+                conn, raw_token=token, method=request.method, settings=settings,
+                provided_csrf=request.headers.get("X-CSRF-Token"), target_workspace_id=workspace_id,
+                expected_permission_revision=_resolve_expected_permission_revision(),
+            )
+            if not _invitations_enabled(conn):
+                raise AuthorizationError("Invitations are unavailable.")
+            removed = conn.execute(text("""
+                DELETE FROM vera_security.workspace_invitations
+                WHERE workspace_id=:ws AND id=:id AND inviter=:sender
+                RETURNING id
+            """), {"ws":workspace_id, "id":invitation_id, "sender":session.user_id}).scalar_one_or_none()
+            if not removed:
+                raise ResourceNotFoundError("Invitation already used or unavailable.")
+            record_audit_event(conn, workspace_id=workspace_id, actor_user_id=session.user_id,
+                               action="invitation.revoked", resource_type="workspace_invitation",
+                               resource_id=str(invitation_id))
+        return _json_ok({"revoked": True})
+    except Exception as exc:
+        return _handle_rbac_or_db_error(exc)
+
+
+@v1_bp.post("/invitations/<invitation_raw>/accept")
+def accept_invitation(invitation_raw: str) -> Response:
+    try:
+        session, token = _get_session_and_token()
+        settings = get_settings()
+        invitation = _parse_uuid(invitation_raw, "invitation_id")
+        uid = session.user_id
+        with get_auth_engine(settings).begin() as conn:
+            if not _invitations_enabled(conn):
+                raise AuthorizationError("Invitations are unavailable.")
+            conn.execute(text("SELECT set_config('app.current_user_id', :uid, true)"), {"uid": str(uid)})
+            offer = conn.execute(text("""
+                DELETE FROM vera_security.workspace_invitations
+                WHERE id=:id AND recipient=:uid AND expires_at > clock_timestamp()
+                RETURNING workspace_id, inviter, role
+            """), {"id": invitation, "uid": uid}).one_or_none()
+            if not offer:
+                raise ResourceNotFoundError("Invitation expired or unavailable.")
+            ws, inviter, role = offer
+            # Apply the stored grant under the sender's current authority. The database
+            # trigger also enforces the hierarchy. A failure rolls back consumption.
+            bind_rls_context(conn, user_id=inviter, workspace_id=ws)
+            actor = conn.execute(text("""
+                SELECT role FROM public.workspace_memberships
+                WHERE workspace_id=:ws AND user_id=:actor AND is_active FOR SHARE
+            """), {"ws": ws, "actor": inviter}).scalar_one_or_none()
+            if not actor:
+                raise AuthorizationError("The inviter no longer has access.")
+            assert_can_manage_membership(actor_role=actor, target_current_role=None,
+                                         target_new_role=role, actor_user_id=inviter, target_user_id=uid)
+            inserted = conn.execute(text("""
+                INSERT INTO public.workspace_memberships(workspace_id, user_id, role)
+                VALUES (:ws, :uid, :role) ON CONFLICT DO NOTHING
+            """), {"ws": ws, "uid": uid, "role": role})
+            if not inserted.rowcount:
+                raise RbacError("CONFLICT", "Membership already exists.", 409)
+            bind_rls_context(conn, user_id=uid, workspace_id=ws)
+            if not conn.execute(text("SELECT vera_security.auth_set_active_workspace(:token, :ws)"),
+                                {"token": hash_session_token(token, settings), "ws": ws}).scalar_one():
+                raise AuthorizationError("Sign in again to accept the invitation.")
+            record_audit_event(conn, workspace_id=ws, actor_user_id=uid,
+                               action="invitation.accepted", resource_type="workspace_invitation",
+                               resource_id=str(invitation), metadata={"role": role})
+        return _json_ok({"workspace_id": str(ws), "role": role})
     except Exception as exc:
         return _handle_rbac_or_db_error(exc)
 
@@ -483,10 +670,22 @@ def workspace_memberships(ws_id_raw: str, member_uid_raw: Optional[str] = None) 
                     ),
                     {"ws_id": ws_id},
                 ).all()
+                sent = []
+                if _invitations_enabled(conn):
+                    sent = [
+                        {"id": str(offer.id), "recipient":str(offer.recipient), "role":offer.role,
+                         "expires_at":offer.expires_at.isoformat()}
+                        for offer in conn.execute(text("""
+                            SELECT id, recipient, role, expires_at FROM vera_security.workspace_invitations
+                            WHERE workspace_id=:ws AND inviter=:uid AND expires_at > now()
+                            ORDER BY expires_at
+                        """), {"ws":ws_id, "uid":session.user_id})
+                    ]
                 return _json_ok(
                     {
                         "workspace_id": str(ws_id),
                         "permission_revision": gate.workspace.permission_revision,
+                        "sent_invitations": sent,
                         "memberships": [
                             {
                                 "user_id": str(r[0]),
@@ -630,6 +829,37 @@ def workspace_memberships(ws_id_raw: str, member_uid_raw: Optional[str] = None) 
 # ---------------------------------------------------------------------------
 # Jobs, Versions, Approval & Grants Endpoints
 # ---------------------------------------------------------------------------
+
+
+@v1_bp.post("/job-document")
+def import_job_document() -> Response:
+    from app.services.job_document import MAX_JOB_BYTES, read_job_document
+
+    try:
+        session, token = _get_session_and_token()
+        settings = get_settings()
+        with get_auth_engine(settings).begin() as conn:
+            gate = verify_and_bind_workspace_context(
+                conn, raw_token=token, method=request.method,
+                provided_csrf=request.headers.get("X-CSRF-Token"),
+                target_workspace_id=_resolve_target_workspace_id(session),
+                settings=settings, expected_permission_revision=_resolve_expected_permission_revision(),
+            )
+            if get_workspace_role_rank(gate.workspace.role) < 2:
+                raise AuthorizationError("Workspace writer role required to import jobs.")
+        upload = request.files.get("document")
+        if not upload or not upload.filename:
+            raise ValidationRbacError("Choose a job document.")
+        data = _read_bounded_upload(upload, MAX_JOB_BYTES)
+        if data is None:
+            raise ValidationRbacError("Job documents must be 5 MB or smaller.")
+        try:
+            content = read_job_document(data, Path(upload.filename).suffix.lower())
+        except ValueError as exc:
+            raise ValidationRbacError(str(exc)) from exc
+        return _json_ok({"text": content})
+    except Exception as exc:
+        return _handle_rbac_or_db_error(exc)
 
 
 @v1_bp.route("/jobs", methods=["GET", "POST"])
@@ -787,6 +1017,7 @@ def job_detail(job_id_raw: str) -> Response:
                 text(
                     "SELECT id, title, status, is_restricted, current_version, created_at, updated_at "
                     "FROM public.jobs WHERE workspace_id = :ws_id AND id = :job_id"
+                    + (" FOR UPDATE" if request.method == "PATCH" else "")
                 ),
                 {"ws_id": ws_id, "job_id": job_id},
             ).one_or_none()
@@ -798,6 +1029,8 @@ def job_detail(job_id_raw: str) -> Response:
                 _assert_can_write_job(gate.workspace, gate.job_grant, is_restricted=is_restricted)
                 assert body is not None
 
+                if "updated_at" in body and body["updated_at"] != job_row[6].isoformat():
+                    raise RbacError("STALE_JOB", "The job changed. Refresh before editing.", 409)
                 if "title" in body:
                     if not isinstance(body["title"], str) or not body["title"].strip():
                         raise ValidationRbacError("Job title must be a non-empty string.")
@@ -813,6 +1046,8 @@ def job_detail(job_id_raw: str) -> Response:
                 if new_status not in ALLOWED_JOB_STATUSES:
                     raise ValidationRbacError(f"Unsupported job status: {new_status!r}")
                 new_restricted = _parse_optional_json_bool(body, "is_restricted", default=is_restricted)
+                if new_restricted != is_restricted:
+                    _assert_can_manage_job_grants(gate.workspace, gate.job_grant, is_restricted=is_restricted)
 
                 conn.execute(
                     text(
@@ -874,6 +1109,7 @@ def job_detail(job_id_raw: str) -> Response:
                     "status": str(job_row[2]),
                     "is_restricted": bool(job_row[3]),
                     "current_version": int(job_row[4]),
+                    "updated_at": job_row[6].isoformat(),
                     "permission_revision": gate.workspace.permission_revision,
                     "grant": (
                         {
@@ -1243,7 +1479,12 @@ def list_job_runs(job_id_raw: str) -> Response:
             rows = conn.execute(
                 text(
                     f"""
-                    SELECT id, job_version_id, status, provider, model,
+                    SELECT id, job_version_id,
+                           CASE WHEN status='failed' AND EXISTS (
+                               SELECT 1 FROM public.evaluation_tasks t
+                               WHERE t.run_id=evaluation_runs.id AND t.workspace_id=evaluation_runs.workspace_id
+                                 AND t.last_error_code='cancelled_by_user'
+                           ) THEN 'cancelled' ELSE status END AS status, provider, model,
                            total_submitted, total_reviewed, failed_count,
                            created_at, completed_at
                     FROM public.evaluation_runs
@@ -1315,22 +1556,9 @@ def submit_evaluation_run(job_id_raw: str) -> Response:
         if not idem_key or len(idem_key) > 128:
             raise ValidationRbacError("idempotency_key is required (1..128 chars).")
 
-        provider = (request.form.get("provider") or settings.provider or "mock").strip().lower()
-        if provider not in ("mock", "openai", "anthropic"):
-            raise ValidationRbacError(f"Unsupported provider: {provider!r}")
-
-        req_model = (request.form.get("model") or "").strip()
-        if not req_model:
-            if provider == "openai":
-                req_model = settings.openai_model
-            elif provider == "anthropic":
-                req_model = settings.anthropic_model
-            else:
-                req_model = "mock-heuristic"
-
         enrich_field = request.form.get("enrich")
         if enrich_field is None:
-            enrich = True
+            enrich = False
         else:
             enrich_raw = enrich_field.strip().lower()
             if enrich_raw not in ("true", "false", "1", "0", "yes", "no", "on", "off"):
@@ -1386,6 +1614,20 @@ def submit_evaluation_run(job_id_raw: str) -> Response:
         if not ext_refs_clean and len(set(file_hashes)) != len(file_hashes):
             raise ValidationRbacError("Duplicate resume files in the same batch require distinct external_refs.")
 
+        evaluation = resolve_evaluation(settings)
+        if not evaluation.available:
+            return api_error_response("AI_UNAVAILABLE", evaluation.reason, 503, retryable=False)
+        provider, req_model = evaluation.provider, evaluation.model
+        if provider in {"openai", "anthropic"} and (
+            request.form.get("confirm_paid") != "true"
+            or request.form.get("provider") != provider
+            or request.form.get("model") != req_model
+        ):
+            raise ValidationRbacError("Confirm the current provider and model before starting a paid evaluation.")
+        if (request.form.get("provider", provider) != provider or
+                request.form.get("model", req_model) != req_model):
+            raise ValidationRbacError("The evaluation provider or model has changed. Reload the job.")
+
         engine = get_auth_engine(settings)
         trace_id = getattr(g, "trace_id", None) or f"tr_{uuid.uuid4().hex[:16]}"
         snapshot = {
@@ -1408,9 +1650,35 @@ def submit_evaluation_run(job_id_raw: str) -> Response:
                     expected_permission_revision=expected_rev,
                     job_id=job_id,
                 )
+                slug = conn.execute(text("SELECT slug FROM public.workspaces WHERE id = :ws"),
+                                    {"ws": ws_id}).scalar_one()
+                if not _paid_access(settings, ws_id, slug):
+                    raise AuthorizationError("Paid AI review requires operator approval for this workspace.")
                 is_restricted = _load_job_flags(conn, ws_id, job_id)
                 _assert_can_write_job(gate.workspace, gate.job_grant, is_restricted=is_restricted)
 
+                version = conn.execute(text("""
+                    SELECT j.status, v.status, EXISTS (
+                        SELECT FROM public.job_versions newer
+                        WHERE newer.workspace_id=j.workspace_id AND newer.job_id=j.id
+                          AND newer.status='approved' AND newer.version > v.version
+                    )
+                    FROM public.jobs j JOIN public.job_versions v
+                      ON v.workspace_id=j.workspace_id AND v.job_id=j.id
+                    WHERE j.workspace_id=:ws AND j.id=:job AND v.id=:version FOR SHARE
+                """), {"ws": ws_id, "job": job_id, "version": jv_id}).first()
+                if not version:
+                    raise ResourceNotFoundError("Job version not found.")
+                if version[1] != "approved":
+                    raise ValidationRbacError("Evaluation runs require an approved job version.")
+                if version[0] != "open" or version[2]:
+                    raise RbacError("STALE_JOB", "Reload the latest approved version of an open job.", 409)
+                if conn.execute(text("SELECT to_regclass('public.recruiting_records') IS NOT NULL")).scalar():
+                    if not conn.execute(text("""
+                        SELECT 1 FROM public.recruiting_records WHERE workspace_id=:ws AND kind='worker'
+                        AND updated_at > now()-interval '90 seconds' LIMIT 1
+                    """), {"ws":ws_id}).first():
+                        raise RbacError("WORKER_UNAVAILABLE", "Start the workspace worker and retry.", 503)
                 application_ids: List[uuid.UUID] = []
                 for idx, (_suffix, digest, _data) in enumerate(raw_uploads, start=1):
                     if ext_refs_clean:
@@ -1445,6 +1713,7 @@ def submit_evaluation_run(job_id_raw: str) -> Response:
                     trace_id=trace_id,
                     total_submitted=len(files),
                     config_snapshot=snapshot,
+                    max_attempts=1 if provider in {"openai", "anthropic"} else 3,
                 )
 
                 if run_res.created:
@@ -1565,6 +1834,104 @@ def get_run_status(run_id_raw: str) -> Response:
             else None
         )
         return _json_ok(presented)
+    except Exception as exc:
+        return _handle_rbac_or_db_error(exc)
+
+
+@v1_bp.post("/jobs/<job_id_raw>/applications")
+@v1_bp.patch("/jobs/<job_id_raw>/applications/<app_id_raw>")
+def write_application(job_id_raw: str, app_id_raw: Optional[str] = None) -> Response:
+    """Manual intake and optimistic stage changes without evaluation or external calls."""
+    try:
+        session, raw = _get_session_and_token()
+        ws = _resolve_target_workspace_id(session)
+        job = _parse_uuid(job_id_raw, "job_id")
+        settings = get_settings()
+        body = request.get_json(silent=True)
+        keys = {"stage", "updated_at"} if app_id_raw else {"reference"}
+        if not isinstance(body, dict) or set(body) != keys or not all(isinstance(v, str) for v in body.values()):
+            raise ValidationRbacError("Invalid application fields.")
+        with get_auth_engine(settings).begin() as conn:
+            gate = verify_and_bind_workspace_context(
+                conn, raw_token=raw, method=request.method, provided_csrf=request.headers.get("X-CSRF-Token"),
+                target_workspace_id=ws, settings=settings, job_id=job,
+                expected_permission_revision=_resolve_expected_permission_revision(),
+            )
+            _assert_can_write_job(gate.workspace, gate.job_grant, is_restricted=_load_job_flags(conn, ws, job))
+            if app_id_raw:
+                app_id = _parse_uuid(app_id_raw, "application_id")
+                stage = body["stage"]
+                if stage not in ALLOWED_APP_STAGES:
+                    raise ValidationRbacError("Invalid stage.")
+                params = {"ws": ws, "job": job, "id": app_id, "stage": stage}
+                row = conn.execute(text("""
+                    SELECT stage, updated_at FROM public.applications
+                    WHERE workspace_id = :ws AND job_id = :job AND id = :id FOR UPDATE
+                """), params).first()
+                if not row:
+                    raise ResourceNotFoundError("Application not found.")
+                if body["updated_at"] != row.updated_at.isoformat():
+                    raise RbacError("STALE_APPLICATION", "This application changed. Reload the job.", 409)
+                if row.stage == stage:
+                    return _json_ok({"application_id": str(app_id), "stage": stage})
+                conn.execute(text("""
+                    UPDATE public.applications SET stage = :stage, updated_at = clock_timestamp()
+                    WHERE workspace_id = :ws AND job_id = :job AND id = :id
+                """), params)
+                action = "application.stage_changed"
+                details = {"operation": row.stage, "outcome": stage}
+            else:
+                ref = _candidate_reference(body["reference"])
+                status = conn.execute(text("""
+                    SELECT status FROM public.jobs WHERE workspace_id = :ws AND id = :job FOR SHARE
+                """), {"ws": ws, "job": job}).scalar_one()
+                if status != "open":
+                    raise RbacError("JOB_CLOSED", "Open this job before adding candidates.", 409)
+                key = derive_external_ref_hmac(f"manual:{job}:{ref}", settings)
+                _, app_id = upsert_candidate_and_application(
+                    conn, workspace_id=ws, job_id=job, synthetic_label="MAN-" + key[:24],
+                    display_label=ref, external_ref_hmac=key,
+                )
+                action = "application.manual_intake"
+                details = {}
+            record_audit_event(conn, workspace_id=ws, actor_user_id=session.user_id, action=action,
+                               resource_type="application", resource_id=str(app_id),
+                               metadata={"job_id": str(job), **details}, trace_id=getattr(g, "trace_id", None))
+            return _json_ok({"application_id": str(app_id)})
+    except Exception as exc:
+        return _handle_rbac_or_db_error(exc)
+
+
+def _candidate_reference(value: str) -> str:
+    ref = value.strip().upper()
+    if not 1 <= len(ref) <= 48 or not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" for c in ref):
+        raise ValidationRbacError("Use a candidate reference of 1–48 letters, numbers, dashes or underscores.")
+    return ref
+
+
+@v1_bp.get("/applications")
+def search_applications() -> Response:
+    """Look up exact references across jobs visible to this workspace member."""
+    try:
+        session, token = _get_session_and_token()
+        ws = _resolve_target_workspace_id(session)
+        ref = _candidate_reference(request.args.get("reference", ""))
+        settings = get_settings()
+        with get_auth_engine(settings).begin() as conn:
+            verify_and_bind_workspace_context(
+                conn, raw_token=token, method="GET", provided_csrf=None,
+                target_workspace_id=ws, settings=settings,
+                expected_permission_revision=_resolve_expected_permission_revision(),
+            )
+            rows = conn.execute(text("""
+                SELECT j.id, j.title, a.stage FROM public.applications a
+                JOIN public.jobs j ON j.id=a.job_id AND j.workspace_id=a.workspace_id
+                WHERE a.workspace_id=:ws AND a.display_label=:ref
+                ORDER BY a.created_at DESC, a.id DESC
+            """), {"ws": ws, "ref": ref})
+            return _json_ok({"applications": [
+                {"job_id": str(row.id), "title": row.title, "stage": row.stage} for row in rows
+            ]})
     except Exception as exc:
         return _handle_rbac_or_db_error(exc)
 

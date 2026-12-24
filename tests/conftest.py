@@ -44,6 +44,7 @@ for _key in (
     "TRUSTED_PROXY_COUNT",
     "TRUSTED_PROXY_CIDRS",
     "VERA_SOURCE_STORAGE_ROOT",
+    "VERA_UPLOAD_ROOT",
     "VERA_RETRIEVAL_ENABLED",
     "VERA_RETRIEVAL_SHADOW_MODE",
     "VERA_EMBEDDING_PROVIDER",
@@ -120,8 +121,8 @@ def web_app():
 
 
 @pytest.fixture()
-def client(web_app):
-    web_app.app.config["TESTING"] = True
+def client(web_app, monkeypatch):
+    monkeypatch.setitem(web_app.app.config, "TESTING", True)
     return web_app.app.test_client()
 
 
@@ -132,3 +133,15 @@ def cached_run_id(web_app, sample_run):
     run_id = "b01samplerun"
     web_app._RUN_CACHE[run_id] = sample_run
     return run_id
+
+
+@pytest.fixture
+def offline_evaluation(monkeypatch):
+    """Inject deterministic grading into database integration tests only."""
+    from app.llm.availability import Evaluation
+
+    def offline(settings):
+        return Evaluation("mock", "mock-heuristic")
+
+    monkeypatch.setattr("app.api.v1.resolve_evaluation", offline)
+    monkeypatch.setattr("app.services.run_uploads.resolve_evaluation", offline)

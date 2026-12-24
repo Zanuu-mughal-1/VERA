@@ -11,6 +11,8 @@ Run only these (and the API ones) with:   python -m pytest -m b01 -q
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 
 from app.agents.jd_agent import analyze_jd
@@ -116,7 +118,15 @@ def test_sample_dataset_is_unchanged(snapshot, jd_path, resume_paths):
     assert [p.name for p in resume_paths] == [r["file"] for r in snapshot["inputs"]["resumes"]]
     assert sha256_of(jd_path) == snapshot["inputs"]["jd"]["sha256"], "sample JD changed"
     for path, recorded in zip(resume_paths, snapshot["inputs"]["resumes"]):
-        assert sha256_of(path) == recorded["sha256"], f"{path.name} changed"
+        if sha256_of(path) == recorded["sha256"]:
+            continue
+        # The Windows snapshot expanded LF to CRLF for these ReportLab fixtures.
+        # Compare the exact historical bytes in memory. Rewriting the PDFs on
+        # disk would invalidate their cross-reference offsets.
+        raw = path.read_bytes()
+        assert b"\r" not in raw, f"{path.name} has unexpected line endings"
+        historical = raw.replace(b"\n", b"\r\n")
+        assert hashlib.sha256(historical).hexdigest() == recorded["sha256"], f"{path.name} changed"
 
 
 def test_sample_job_description_is_parsed(sample_run, snapshot):

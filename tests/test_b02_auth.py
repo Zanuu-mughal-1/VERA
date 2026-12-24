@@ -765,7 +765,7 @@ def test_pg_minimal_pilot_auth_lifecycle_lockout_csrf_and_key_rotation(monkeypat
             derive_ip_bucket_hmac("203.0.113.88", rl_s2),
             derive_account_bucket_hmac(active_email, rl_s2),
         ])
-        for attempt in range(5):
+        for attempt in range(10):
             # Attacker varies X-Forwarded-For on every request from untrusted peer IP -> still hits same IP bucket
             resp = client.post(
                 "/api/v1/auth/login",
@@ -773,7 +773,7 @@ def test_pg_minimal_pilot_auth_lifecycle_lockout_csrf_and_key_rotation(monkeypat
                 headers={"X-Forwarded-For": f"198.51.100.{100 + attempt}"},
                 environ_base=untrusted_env,
             )
-            if attempt < 4:
+            if attempt < 9:
                 assert resp.status_code == 401
             else:
                 assert resp.status_code == 429

@@ -62,6 +62,12 @@ BEGIN
     END IF;
 END $$;
 
+-- Signup has no active workspace. Avoid invoking a workspace helper owned
+-- by a different role, and allow only the new user's own audit event.
+ALTER POLICY audit_basic_registration_owner_insert ON public.audit_logs
+    WITH CHECK (workspace_id IS NULL AND action = 'account.registered'
+                AND resource_type = 'user' AND resource_id = actor_user_id::text);
+
 CREATE OR REPLACE FUNCTION vera_security.basic_registration_consume_rate_limit(
     p_ip_hmac text, p_email_hmac text
 )

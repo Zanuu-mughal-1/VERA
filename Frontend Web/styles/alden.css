@@ -1318,3 +1318,7 @@ button:disabled {
 
 .c-cdKnKE, .c-knonPp, .c-jThrYJ { font-family: "Euclid Circular A", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Fira Sans", "Droid Sans", "Helvetica Neue", sans-serif; }
 .c-cdKnKE, .c-knonPp { color: #000; }
+
+#workspace #term-stream { min-height: 80px; color: inherit; overflow-wrap: anywhere }
+#workspace #term-stream a { display:block; padding:14px; color:inherit; border:1px solid currentColor; border-radius:10px }
+#workspace #term-stream a:focus-visible { outline:3px solid #50ba92; outline-offset:4px }
