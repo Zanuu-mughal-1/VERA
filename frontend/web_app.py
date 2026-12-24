@@ -15,8 +15,9 @@ from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List
+from urllib.parse import urlsplit
 
-from flask import Flask, Response, jsonify, render_template, request, send_from_directory
+from flask import Flask, Response, jsonify, redirect, request, send_from_directory
 from werkzeug.utils import secure_filename
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +25,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.api.v1 import v1_bp  # noqa: E402
+from app.api.dashboard import dashboard_bp  # noqa: E402
+from app.api.recruiting import work as recruiting_api, public as recruiting_public
+from app.llm.availability import resolve_evaluation
 from app.auth import register_auth_blueprint  # noqa: E402
 from app.config import get_settings, scoped_settings  # noqa: E402
 from app.pipeline import CandidateResult, RunResult, run  # noqa: E402
@@ -82,6 +86,9 @@ _MAX_CACHED_RUNS = 12
 
 register_auth_blueprint(app)
 app.register_blueprint(v1_bp)
+app.register_blueprint(dashboard_bp)
+app.register_blueprint(recruiting_api)
+app.register_blueprint(recruiting_public)
 
 
 def _cache_run(outcome: RunResult) -> str:
@@ -201,21 +208,35 @@ def original_site(filename="index.html"):
 
 @app.route("/")
 def index():
-    settings = get_settings()
-    sample_jd_exists = (ROOT / "data" / "jd" / "senior_ai_engineer.md").exists()
-    sample_resumes = sorted((ROOT / "data" / "resumes").glob("*.pdf"))
-    return render_template(
-        "index.html",
-        settings=settings.describe(),
-        has_openai_key=bool(settings.openai_api_key),
-        has_anthropic_key=bool(settings.anthropic_api_key),
-        sample_jd_exists=sample_jd_exists,
-        sample_resume_count=len(sample_resumes),
-    )
+    return redirect("/web/")
+
+
+@app.before_request
+def protect_standalone_analyzer():
+    # The legacy analyzer stores results in a shared process cache. Keep its
+    # offline regression harness separate from authenticated production data.
+    if request.endpoint in {"api_sample_jd", "api_evaluate", "api_export"} and not app.testing:
+        return jsonify(error="Use an approved job in your workspace for evaluations and exports."), 410
+
+
+@app.get("/api/booking")
+def booking():
+    url = os.environ.get("VERA_BOOKING_URL", "").strip()
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme == "https" and parsed.hostname and parsed.username is None:
+            return jsonify(url=url)
+    except ValueError:
+        pass
+    return jsonify(url=None)
 
 
 @app.route("/api/config", methods=["GET"])
 def api_config():
+    if not app.testing:
+        evaluation = resolve_evaluation(get_settings())
+        return jsonify(provider=evaluation.provider, model=evaluation.model,
+                       configured=evaluation.available, reason=evaluation.reason)
     provider = request.args.get("provider")
     model = request.args.get("model")
     with scoped_settings(provider=provider, model=model or None) as settings:

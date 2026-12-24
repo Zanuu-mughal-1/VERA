@@ -89,3 +89,28 @@ html,body{max-width:100%;overflow-x:clip}header a[aria-label="Vera AI home"] svg
   .c-gjyPCJ .c-jqESiH { width: 100%; padding-inline: 0; }
   .c-gjyPCJ .c-drYXoG { padding-inline: 12px; }
 }
+
+
+/* Sourcing lookup and application cards */
+#sourcing-hero .c-jwosVq{flex-direction:row;align-items:center;padding:8px 10px 8px 18px;gap:8px}
+#sourcing-hero .c-cQjMIy{min-width:0;min-height:48px;padding:0}
+#sourcing-hero .c-cQjMIy::placeholder{color:#586c65}
+#sourcing-hero .c-krbgUt{flex:none;width:46px;height:46px;font-size:24px}
+#sourcing-hero .c-fUEdFs:focus-within{border-color:#00684b}
+#sourcing-hero [role=status]{width:100%;max-width:720px}
+#sourcing-hero [role=status]:empty{display:none}
+#sourcing-hero [role=status]:not(:empty){background:#fffffff5;text-align:left;padding:clamp(16px,3vw,28px);border-radius:16px;line-height:1.5;overflow-wrap:anywhere;color:#102d23}
+#sourcing-hero article{border-top:1px solid #dce8e3;padding-top:18px;margin-top:18px}
+#sourcing-hero article small{font:14px/1.5 "Onsite Mono",monospace;color:#00684b}
+#sourcing-hero h3{font-size:24px;letter-spacing:-.03em;font-weight:500}
+#sourcing-hero dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:16px 0}
+#sourcing-hero dt{color:#53665f;font-size:14px}
+#sourcing-hero dd{margin:0;font-weight:500}
+#sourcing-hero dd:first-letter{text-transform:uppercase}
+#sourcing-hero [role=status] a{display:inline-block;padding:9px 15px;margin:14px 8px 0 0;border-radius:24px;background:#e2f6ed;color:#00573e;font-size:15px}
+#sourcing-hero [role=status] a:first-of-type{background:#003e2b;color:white}
+#sourcing-hero [role=status] a:hover{background:#87fda6;color:#001b12}
+@media(max-width:600px){
+ #sourcing-hero dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #sourcing-hero .c-ckZtoC{padding-inline:16px}
+}

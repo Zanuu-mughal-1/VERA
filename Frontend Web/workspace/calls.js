@@ -3,14 +3,12 @@ function createCalls({ic,link,btn,esc,popup,toast,modal,iconBtn}){
  const sidebar=(section,p,plan)=>{
  const demo=p.company==='VERA'&&p.workspace==='Hiring team'
  const company=demo?'XYZ Co.':p.company
- const items=[['home','House','Home'],['calls','Video','Calls'],['sourcing','Search','Sourcing'],['review','Mail','Application Review'],['reports','ChartColumn','Reports'],['jobs','Text','Job Posts'],['templates','PanelsTopLeft','Templates'],['candidates','UserRound','Candidates']]
- const more=[['outreach','Send','Outreach'],['screening','Phone','Screening'],['interviews','CalendarDays','Interviews'],['alden','Sparkles','Alden'],['assistant','MessageSquare','Assistant'],['knowledge','FileText','Knowledge base'],['referrals','UserPlus','Referrals'],['offers','BriefcaseBusiness','Offers'],['team','Users','Team'],['settings','Settings','Settings']]
  const item=([key,icon,name])=>link(key,ic(icon,17)+name+(key==='calls'?'<em title="Sample call count">128</em>':''),section===key?'current':'')
  return `<aside class="rail">
  <div class="brand"><a href="#home"><img src="media/vera-logo.svg" width="151" alt="VERA"></a>${iconBtn('menu','PanelLeft','Collapse sidebar')}</div>
- ${btn('workspace',`<b>${esc(company.slice(0,1))}</b><span>${esc(company)}<small>${plan?esc(plan)+' plan':demo?'Scale plan':esc(p.workspace)}</small></span>${ic('ChevronDown',15)}`,'org')}
- <nav><a href="workspace.html#analyze">${ic('FileText',17)}Quick review</a>${items.map(x=>(x[0]==='templates'?'<label>Library</label>':'')+item(x)).join('')}
- <details class="otherTools" ${more.some(x=>x[0]===section)?'open':''}><summary>${ic('Ellipsis',17)}More${ic('ChevronDown',14)}</summary>${more.map(item).join('')}</details></nav>
+ ${btn('workspace',`<b>${esc(company.slice(0,1))}</b><span>${esc(company)}<small>Sample dashboard</small></span>${ic('ChevronDown',15)}`,'org')}
+ <nav><a href="workspace.html#jobs">${ic('FileText',17)}Live workspace</a>${dashboardItems.map(x=>(x[0]==='templates'?'<label>Library</label>':'')+item(x)).join('')}
+ <details class="otherTools" ${dashboardMore.some(x=>x[0]===section)?'open':''}><summary>${ic('Ellipsis',17)}More${ic('ChevronDown',14)}</summary>${dashboardMore.map(item).join('')}</details></nav>
  ${btn('account',`<b>${esc(p.name==='Zain'&&demo?'PA':p.name.slice(0,2).toUpperCase())}</b><span>${p.name==='Zain'&&demo?'Priya Anand':esc(p.name)}<small>${p.name==='Zain'&&demo?'priya@xyz.co':esc(p.role)}</small></span>`,'rail-user')}
  </aside><button class="veil" data-act="menu" aria-label="Close sidebar"></button>`
  }

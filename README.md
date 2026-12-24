@@ -5,13 +5,26 @@ shows evidence for each requirement, and flags gaps for human review. The recrui
 makes the hiring decision.
 
 The original website lives in [Frontend Web](Frontend%20Web/README.md). Flask serves
-it at **`/web/`** alongside the evaluation and workspace APIs. The standalone
-analyzer remains available at `/`.
+it at **`/web/`** alongside the evaluation and workspace APIs. The root URL redirects to `/web/`.
 
-## Run locally
+## Local Linux workspace
+
+On the configured Linux machine run `bash scripts/vera-local.sh` from the repository root.
+Open [VERA](http://127.0.0.1:8501/) and sign up. Create a workspace or share
+your account ID with an administrator. You can add a job, approve its version,
+add candidate references, attach sources and update stages without an AI key.
+The [local setup guide](docs/production/LOCAL.md) covers first installation,
+database persistence, operator-assisted password recovery and optional provider approval.
+
+## Run with manually configured PostgreSQL and authentication
+
+If you used the [Linux setup guide](docs/production/LOCAL.md), start VERA with
+`bash scripts/vera-local.sh` on every restart. Plain Flask skips the launcher's
+`DATABASE_URL`, `SESSION_SECRET_KEY` and `RATE_LIMIT_HMAC_KEY`, which causes
+`AUTH_UNAVAILABLE` unless you supply those settings separately.
 
 From the repository root, create a virtual environment and install the dependencies.
-The sample review works without PostgreSQL, an account, or API keys.
+Account access requires PostgreSQL and the authentication secrets described below.
 
 ### Linux and macOS
 
@@ -34,46 +47,20 @@ After installation, Windows users can also run [Run-VERA.cmd](Run-VERA.cmd).
 It opens the original website on a free local port. Use the port it prints
 in place of `8501` in the links below.
 
-## Try a review with eight sample résumés
+## Open the workspace
 
-1. Open [Quick review](http://127.0.0.1:8501/web/workspace.html#analyze).
-2. Select **Load sample job** and check **Use sample résumés if no files are selected**.
-3. Keep **Offline · mock** selected and external link checks off.
-4. Select **Review résumés**. Expand a candidate to inspect the evidence and gaps.
-5. Download the rankings or requirements as CSV, or export JSON or Excel.
-
-For your own review, paste a job description of at least 40 characters or upload
-a PDF, DOCX, TXT, or Markdown file. Upload résumés as PDF or DOCX. Flask limits
-the entire request to 50 MB.
-
-**Data handling**
-
-Quick review runs outside workspace access controls. Flask
-removes temporary uploads after the request and caches up to 12 recent runs in
-server memory. Restarting the server clears those results. Use synthetic files
-for testing. Cloud providers receive job and résumé content, and enabling link
-checks makes external requests.
-
-## Which interface should I use?
-
-| Interface | What it does | Requirements |
-|---|---|---|
-| [Original website](http://127.0.0.1:8501/web/) | Product pages and entry points for sign-in and review | Flask |
-| [Quick review](http://127.0.0.1:8501/web/workspace.html#analyze) | One-time analysis, rankings, evidence, and exports | Flask and the bundled offline provider |
-| [Recruiting workspace](http://127.0.0.1:8501/web/sign-in.html) | Sign-in, workspace switching, job management, applications, team listings, and evidence sources | Configured PostgreSQL, session secrets, and a provisioned account |
-| [Sample workspace](http://127.0.0.1:8501/web/workspace.html?demo=1) | Explore simulated recruiting workflows with browser-local data | Sample data only |
-| [Standalone analyzer](http://127.0.0.1:8501/) | Earlier Flask interface for one-time evaluations | Flask |
-
+[Register](http://127.0.0.1:8501/web/sign-up.html) after applying the
+[registration setup](docs/SIGNUP_REGISTRATION.md). Create your first workspace when enabled or ask an administrator for
+workspace membership. [Sign in](http://127.0.0.1:8501/web/sign-in.html),
+select a workspace and open an approved job to submit résumés.
+An evaluation sends documents to the configured provider and may incur charges.
+There is no guest evaluation or sample workspace in the live site.
+See the [delivery plan](.gsd/ROADMAP.md) for outstanding features.
 
 Queued evaluation runs submitted via `POST /api/v1/jobs/<id>/runs` require the
 standalone worker in addition to the Flask server. See
 [docs/B02_API.md](docs/B02_API.md#running-the-standalone-evaluation-worker) for
 startup flags and configuration.
-
-The sample workspace stores changes separately in the browser. Its calls,
-outreach, interview scheduling, referrals, offers, assistant, and billing screens
-are previews. Sample records do not sync to the authenticated workspace.
-
 
 ## Configure backend features
 
@@ -82,9 +69,9 @@ not already have one. Keep credentials out of Git. Restart Flask after changes.
 
 | Capability | Configuration and behavior |
 |---|---|
-| Model providers | Offline mode uses local rules. Set `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` before selecting that provider. `GITHUB_TOKEN` is optional for GitHub enrichment. |
+| Model providers | With `LLM_PROVIDER=auto`, configure one of `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. With both, select `openai` or `anthropic`. Without keys, AI review stays unavailable until local ML is implemented. `GITHUB_TOKEN` is optional for GitHub enrichment. |
 | Authentication | Configure a migrated PostgreSQL database with `DATABASE_URL`. Set distinct random values for `SESSION_SECRET_KEY` and `RATE_LIMIT_HMAC_KEY`. Session cookies default to secure, so use HTTPS for sign-in. |
-| Accounts and roles | An operator creates the first workspace and owner, then provisions users and memberships. Public self-registration is unavailable. |
+| Accounts and roles | An operator creates the first workspace and owner, then provisions users and memberships. Self-registration creates an account without workspace membership. |
 | Persistent evaluations | A hiring manager approves a job version. An authorized worker processes queued uploads. The API and worker must share the same upload storage. |
 | Evidence sources | `VERA_SOURCE_STORAGE_ROOT` controls restricted original-file storage. Keep it outside public web directories. |
 | Hybrid retrieval | PostgreSQL full-text search and pgvector are available for shadow evaluation. Retrieval is disabled by default and does not change official rankings. |
@@ -94,7 +81,7 @@ For database roles, permissions, and worker requirements, start with the
 [bootstrap_b02.py](scripts/bootstrap_b02.py) and
 [provision_user_b02.py](scripts/provision_user_b02.py). If sign-in reports
 incomplete authentication settings, check the database and both secrets before
-retrying. Quick review is independent of this setup.
+retrying.
 
 ## Backend implementation
 
@@ -162,9 +149,9 @@ python -m pytest -q -m "not pg"
 python scripts/compare_ground_truth.py
 ```
 
-The baseline checks file hashes. The committed sample job uses LF line endings,
-while the saved baseline expects CRLF. This can cause
-`test_sample_dataset_is_unchanged` to fail even when the job text is unchanged.
+The résumé fixture hashes were recorded with CRLF line endings. The regression
+test also checks LF copies against those exact historical hashes in memory.
+Keep the PDFs unchanged so their internal offsets remain valid.
 
 For PostgreSQL tests, follow the [database verification guide](docs/B02_VERIFICATION.md)
 and configure dedicated test databases before running `python -m pytest -q -m pg`.
@@ -173,8 +160,8 @@ and configure dedicated test databases before running `python -m pytest -q -m pg
 
 | Path | Purpose |
 |---|---|
-| [Frontend Web/](Frontend%20Web/) | Original site, account pages, connected workspace, and browser demo |
-| [frontend/web_app.py](frontend/web_app.py) | Flask entry point, original site routing, standalone analysis, and exports |
+| [Frontend Web/](Frontend%20Web/) | Original site, account pages, and connected workspace |
+| [frontend/web_app.py](frontend/web_app.py) | Flask entry point, website routing and APIs |
 | [app/auth/](app/auth/) and [app/api/](app/api/) | Sessions, access controls, and versioned HTTP endpoints |
 | [app/agents/](app/agents/), [app/scoring/](app/scoring/), [app/reporting/](app/reporting/) | Extraction, matching, scoring, and reports |
 | [app/services/](app/services/), [app/storage/](app/storage/), [app/retrieval/](app/retrieval/) | Persistent evaluations, evidence storage, and search |

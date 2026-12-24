@@ -92,7 +92,7 @@ def _assert_error_envelope(resp, expected_status: int, expected_code: str | None
 # ---------------------------------------------------------------------------
 
 
-def test_weak_or_missing_secrets_fail_closed_503_while_legacy_routes_stay_operational(monkeypatch):
+def test_weak_or_missing_secrets_fail_closed_503_and_block_standalone_reviews(monkeypatch):
     from frontend.web_app import app as web_app
 
     client = web_app.test_client()
@@ -127,20 +127,9 @@ def test_weak_or_missing_secrets_fail_closed_503_while_legacy_routes_stay_operat
         resp = client.get("/api/v1/workspaces")
         _assert_error_envelope(resp, 503, "AUTH_UNAVAILABLE")
 
-    # 3. Legacy B01 offline routes continue working unaffected
-    assert client.get("/api/config").status_code == 200
-    assert client.get("/api/sample-jd").status_code == 200
-    eval_resp = client.post(
-        "/api/evaluate",
-        data={
-            "provider": "mock",
-            "enrich": "false",
-            "use_sample_jd": "true",
-            "use_sample_resumes": "true",
-        },
-    )
-    assert eval_resp.status_code == 200
-    assert eval_resp.get_json()["total_reviewed"] == 8
+    assert client.get("/api/config").get_json()["configured"] is False
+    assert client.get("/api/sample-jd").status_code == 410
+    assert client.post("/api/evaluate", data={"provider": "mock"}).status_code == 410
 
 
 def test_unauthenticated_v1_requests_require_session_and_reject_forged_cookies(monkeypatch):
@@ -820,6 +809,20 @@ def test_duplicate_file_batch_validation_and_storage_traversal_guards(tmp_path, 
     )
     _assert_error_envelope(r_bad_enrich, 422, "VALIDATION_ERROR")
 
+    def submit_single(**kwargs):
+        return client.post(
+            f"/api/v1/jobs/{uuid.uuid4()}/runs",
+            data={"job_version_id": str(uuid.uuid4()), "idempotency_key": "check-provider",
+                  "resumes": [(io.BytesIO(pdf_dup), "a.pdf")], **kwargs},
+            headers=headers,
+        )
+
+    _assert_error_envelope(submit_single(provider="mock"), 503, "AI_UNAVAILABLE")
+    monkeypatch.setattr(get_settings(), "openai_api_key", "unit-test-only")
+    _assert_error_envelope(submit_single(), 422, "VALIDATION_ERROR")
+    _assert_error_envelope(submit_single(confirm_paid="true", provider="mock"), 422, "VALIDATION_ERROR")
+
+
 
 # ---------------------------------------------------------------------------
 # Live PostgreSQL End-to-End Workspace API Tests (@pytest.mark.pg, *_test DB)
@@ -827,6 +830,7 @@ def test_duplicate_file_batch_validation_and_storage_traversal_guards(tmp_path, 
 
 
 @pytest.mark.pg
+@pytest.mark.usefixtures("offline_evaluation")
 def test_pg_v1_end_to_end_auth_rbac_jobs_runs_pagination_top_n_exports_and_revisions(monkeypatch, tmp_path):
     import hashlib
     import sqlalchemy as sa
@@ -1456,7 +1460,7 @@ def test_pg_v1_end_to_end_auth_rbac_jobs_runs_pagination_top_n_exports_and_revis
         # 10. Rate limit 429 + Retry-After on brute-force login
         monkeypatch.setenv("SESSION_SECRET_KEY", sec_key_1)
         get_settings(refresh=True)
-        for attempt_idx in range(6):
+        for attempt_idx in range(11):
             rl_resp = web_app.test_client().post(
                 "/api/v1/auth/login",
                 json={"email": hm_email, "password": "WrongPassword123!"},
@@ -1511,6 +1515,7 @@ def test_pg_v1_end_to_end_auth_rbac_jobs_runs_pagination_top_n_exports_and_revis
 
 
 @pytest.mark.pg
+@pytest.mark.usefixtures("offline_evaluation")
 def test_pg_upload_storage_failure_restart_recovery_duplicate_batches_and_creator_grants(monkeypatch, tmp_path):
     import hashlib
     import time

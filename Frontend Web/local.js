@@ -1,12 +1,8 @@
 (()=>{
 const one=s=>document.querySelector(s),all=s=>Array.from(document.querySelectorAll(s))
-const toggle=one('#toggle'),menu=one('#menu')
-function close(){menu.classList.remove('open');toggle.setAttribute('aria-expanded','false');all('nav details').forEach(d=>d.open=false)}
-toggle.onclick=()=>toggle.getAttribute('aria-expanded')==='true'?close():(menu.classList.add('open'),toggle.setAttribute('aria-expanded','true'))
-document.addEventListener('click',e=>{if(!e.target.closest('header'))close()})
-document.addEventListener('keydown',e=>{
- if(e.key==='Escape')close()
- if(e.altKey&&e.key.toLowerCase()==='m')location.href=one('header .logo').getAttribute('href').replace('index','directory')
+const directory = new URL('directory.html', document.currentScript.src)
+document.addEventListener('keydown', e => {
+ if(e.altKey && e.key.toLowerCase()==='m') location.href=directory.href
 })
 const search=one('input[type=search]'),category=one('.tools select'),items=all('[data-item]'),columns=all('.board section'),more=one('.more')
 let limit=24

@@ -16,6 +16,10 @@ HMAC-based registration counters are committed before bcrypt. Limits are 10 atte
 
 The registration migration creates the rate bucket table and the narrow `vera_security_owner` grants and audit insert policy. The DBA installer creates and secures the two registration routines. It does not install the separate shared audit routine used by existing API, persistence, source, or operator audit callers.
 
+## Existing installations
+
+Rerun the updated DBA registration installer using the appropriate target procedure below. It narrows the audit insert policy to the registering user’s own account event. The earlier policy referenced a workspace function that the registration role could not execute, causing signup to roll back. No additional grants are needed.
+
 ## Migration architecture & core compatibility
 
 Core and registration migrations use separate version histories. Registration has its own config (`alembic-registration.ini`), script directory (`alembic_registration/`), and `public.vera_registration_alembic_version` table. Its applied revision is `reg_0001_basic_registration` (`down_revision = None`). It does not create a second head in the core Alembic history.

@@ -38,6 +38,7 @@ _API_V1_PREFIX = "/api/v1"
 _PUBLIC_API_V1_ROUTES = frozenset({
     ("POST", "/api/v1/auth/login"),
     ("POST", "/api/v1/auth/register"),
+    ("POST", "/api/v1/auth/recover"),
 })
 _CSRF_EXEMPT_ROUTES = _PUBLIC_API_V1_ROUTES
 
@@ -393,3 +394,26 @@ def auth_register() -> Response:
     }, 201)
     set_session_cookie(response, result.raw_session_token, settings)
     return response
+
+
+@auth_bp.post("/recover")
+def auth_recover() -> Response:
+    from app.auth.recovery import redeem_code
+
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or set(body) != {"email", "code", "password"}:
+        return api_error_response("INVALID_REQUEST", "Provide an email, recovery code and new password.", 400)
+    settings = get_settings()
+    ip = resolve_client_ip(request.remote_addr, request.headers.get("X-Forwarded-For"), settings)
+    try:
+        ok, retry = redeem_code(settings, ip, body)
+    except ValueError:
+        return api_error_response("INVALID_REQUEST", "Check your email and password requirements.", 422)
+    except DBAPIError:
+        return api_error_response("AUTH_BACKEND_ERROR", "Recovery is unavailable. Contact your local operator.", 503)
+    if retry:
+        return api_error_response("RATE_LIMITED", "Too many attempts. Try again later.", 429,
+                                  headers={"Retry-After": str(retry)})
+    if not ok:
+        return api_error_response("RECOVERY_FAILED", "Invalid or expired recovery details.", 422)
+    return _json_response({"recovered": True})

@@ -118,7 +118,23 @@ nav.open{display:grid;gap:16px;position:absolute;top:100%;left:0;width:100%;back
 nav details div{position:static;box-shadow:none;border:0;width:100%;margin-top:10px}
 .bar .logo{margin-right:auto}
 .bar{gap:16px}
+.vl-account{display:none}
+.vl-mob-acct{display:grid;gap:8px;padding-top:6px;border-top:1px solid var(--rule)}
+.vl-mob-acct a,.vl-mob-acct button{text-align:left;padding:6px 0;font-size:15px;font-weight:500}
+.vl-mob-acct button{color:#a83328}
 }
+.vl-account{position:relative;display:inline-flex;align-items:center}
+.vl-acct-btn{display:inline-flex;align-items:center;gap:8px;padding:4px 12px 4px 4px;border:1px solid var(--rule);border-radius:999px;background:#fff;font:500 14px/1.2 Euclid,Arial,sans-serif;color:var(--ink)}
+.vl-acct-btn:hover{background:var(--mint)}
+.vl-acct-av{width:27px;height:27px;border-radius:50%;background:var(--green);color:#fff;display:inline-grid;place-items:center;font-size:11px;font-weight:600}
+.vl-acct-menu{position:absolute;top:calc(100% + 8px);right:0;min-width:210px;background:#fff;border:1px solid var(--rule);border-radius:14px;box-shadow:0 16px 40px -16px #142e2230;padding:6px;z-index:20}
+.vl-acct-head{padding:8px 10px 9px;border-bottom:1px solid var(--rule);margin-bottom:4px}
+.vl-acct-head strong{display:block;font-size:13px;overflow-wrap:anywhere}
+.vl-acct-menu a,.vl-acct-menu button{display:block;width:100%;text-align:left;padding:9px 10px;border-radius:8px;font-size:14px;font-weight:500}
+.vl-acct-menu a:hover,.vl-acct-menu button:hover{background:var(--mint)}
+.vl-acct-out{color:#a83328}
+.vl-mob-acct{display:none}
+@media(max-width:960px){.vl-account{display:none}.vl-mob-acct{display:grid}}
 @media(max-width:740px){
 main{padding:28px 0 56px}
 .bar{min-height:70px;gap:12px}

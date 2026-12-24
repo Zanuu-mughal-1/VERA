@@ -33,7 +33,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from app.auth.rbac import RbacError
-from app.config import Settings
+from app.config import Settings, get_settings
+from app.llm.availability import resolve_evaluation
 from app.db.session import bind_rls_context
 from app.services.persistence import (
     ClaimedTask,
@@ -87,11 +88,13 @@ def get_upload_root(explicit_root: Optional[Union[str, Path]] = None) -> Path:
         root = Path(explicit_root).resolve()
     elif has_app_context() and current_app.config.get("VERA_UPLOAD_ROOT"):
         root = Path(str(current_app.config["VERA_UPLOAD_ROOT"])).resolve()
+    elif os.getenv("VERA_UPLOAD_ROOT"):
+        root = Path(os.environ["VERA_UPLOAD_ROOT"]).resolve()
     else:
         root = DEFAULT_UPLOAD_ROOT.resolve()
 
-    frontend_resolved = _PUBLIC_FRONTEND_DIR.resolve()
-    if root == frontend_resolved or root.is_relative_to(frontend_resolved):
+    public_dirs = (_PUBLIC_FRONTEND_DIR, _PUBLIC_FRONTEND_DIR.parent / "Frontend Web")
+    if any(root.is_relative_to(directory.resolve()) for directory in public_dirs):
         raise RunStorageError("Upload root must reside outside the public frontend directory.")
     return root
 
@@ -437,8 +440,16 @@ def process_claimed_run_task(
                 """
                 SELECT role_title, seniority, minimum_experience_years, location,
                        responsibilities_json, requirements_json
-                FROM public.job_versions
-                WHERE workspace_id = :ws_id AND job_id = :job_id AND id = :jv_id
+                FROM public.job_versions v
+                WHERE v.workspace_id = :ws_id AND v.job_id = :job_id AND v.id = :jv_id
+                  AND v.status='approved' AND EXISTS (
+                      SELECT FROM public.jobs j WHERE j.workspace_id=v.workspace_id
+                      AND j.id=v.job_id AND j.status='open'
+                  ) AND NOT EXISTS (
+                      SELECT FROM public.job_versions newer
+                      WHERE newer.workspace_id=v.workspace_id AND newer.job_id=v.job_id
+                        AND newer.status='approved' AND newer.version>v.version
+                  )
                 """
             ),
             {"ws_id": claimed.workspace_id, "job_id": job_id, "jv_id": jv_id},
@@ -446,6 +457,10 @@ def process_claimed_run_task(
         if jv_row is None:
             raise RunUploadIntegrityError("Job version not found for claimed evaluation run.")
 
+    evaluation = resolve_evaluation(base_settings or get_settings())
+    if not evaluation.available or (provider, model) != (evaluation.provider, evaluation.model):
+        raise RunStorageError("Evaluation configuration unavailable or changed.",
+                              code="AI_UNAVAILABLE", retryable=False)
     cfg_dict = dict(cfg_snap or {})
     enrich = bool(cfg_dict.get("enrich", True))
     top_n = int(cfg_dict["top_n"]) if cfg_dict.get("top_n") is not None else None
@@ -512,6 +527,12 @@ def run_next_queued_task(
     """Claim the next queued/expired task in `workspace_id` and execute it end-to-end."""
     with engine.begin() as conn:
         bind_rls_context(conn, user_id=actor_user_id, workspace_id=workspace_id)
+        if conn.execute(text("SELECT to_regclass('public.recruiting_records') IS NOT NULL")).scalar():
+            conn.execute(text("""
+                INSERT INTO public.recruiting_records(workspace_id,author,kind,state)
+                VALUES (:ws,:uid,'worker','polling')
+                ON CONFLICT (workspace_id,author) WHERE kind='worker' DO UPDATE SET updated_at=now()
+            """), {"ws": workspace_id, "uid": actor_user_id})
         claimed = claim_next_task(
             conn,
             worker_id=worker_id,

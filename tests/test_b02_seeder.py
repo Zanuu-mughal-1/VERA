@@ -396,6 +396,7 @@ def _ensure_test_db_at_0002(admin_engine, admin_url: str) -> str:
 
 
 @pytest.mark.pg
+@pytest.mark.usefixtures("offline_evaluation")
 def test_pg_b02_t8_seeder_idempotency_rls_roles_and_cleanup(monkeypatch):
     import sqlalchemy as sa
     from sqlalchemy.exc import DBAPIError
@@ -750,6 +751,7 @@ def hashlib_sha(val: str) -> str:
 
 
 @pytest.mark.pg
+@pytest.mark.usefixtures("offline_evaluation")
 def test_pg_b02_t8_full_release_gate_t06_recovery_and_t07_revocation_restart(monkeypatch, tmp_path):
     import sqlalchemy as sa
     from app.api.v1 import _READ_CACHE
@@ -928,6 +930,7 @@ def test_pg_b02_t8_full_release_gate_t06_recovery_and_t07_revocation_restart(mon
 
 
 @pytest.mark.pg
+@pytest.mark.usefixtures("offline_evaluation")
 def test_pg_seeder_claims_only_intended_task_without_touching_unrelated_or_exhausted_tasks(monkeypatch):
     import sqlalchemy as sa
     from app.auth.sessions import dispose_auth_engines
