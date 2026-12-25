@@ -86,7 +86,9 @@ def test_two_browser_access_and_recovery(web_app, monkeypatch, tmp_path):
                 lambda url: urlsplit(url).path.endswith("/workspace.html")
                 and urlsplit(url).fragment.startswith("job/")
             )
-            owner.get_by_text("Workspace permission revision changed; refresh authorization.", exact=True).wait_for()
+            revision_alert = owner.locator("#live-alert")
+            revision_alert.wait_for(state="visible")
+            assert revision_alert.inner_text() == "Workspace permission revision changed; refresh authorization."
             owner.click("#live-retry")
             owner.wait_for_selector("#grants-panel summary")
             owner.click("#grants-panel summary")
