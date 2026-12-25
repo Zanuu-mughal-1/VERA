@@ -94,7 +94,7 @@ def test_two_browser_access_and_recovery(web_app, monkeypatch, tmp_path):
             owner.click("#grants-panel summary")
             job_url = owner.url
             member.goto(origin+"/web/workspace.html#jobs")
-            member.get_by_text("No jobs available in this workspace.").wait_for()
+            member.get_by_text("No matching jobs").wait_for()
             owner.select_option("#grant [name=user_id]",uid)
             owner.select_option("#grant [name=job_role]","interviewer")
             assert owner.locator("#grant [name=can_export]").is_disabled()
