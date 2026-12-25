@@ -93,7 +93,7 @@ def test_two_browser_access_and_recovery(web_app, monkeypatch, tmp_path):
             owner.wait_for_selector("#grants-panel summary")
             owner.click("#grants-panel summary")
             job_url = owner.url
-            member.reload()
+            member.goto(origin+"/web/workspace.html#jobs")
             member.get_by_text("No jobs available in this workspace.").wait_for()
             owner.select_option("#grant [name=user_id]",uid)
             owner.select_option("#grant [name=job_role]","interviewer")
