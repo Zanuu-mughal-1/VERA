@@ -74,7 +74,7 @@ def test_sourcing_reference_lookup_requires_workspace_access(client):
 
 def test_alden_walkthrough_and_live_status(client):
     html = client.get("/web/alden.html").get_data(as_text=True)
-    for element in ("workspace", "term-stream", "next", "review-status"):
+    for element in ("workspace", "term-stream", "next", "step-badge"):
         assert f'id="{element}"' in html
 
 

@@ -272,7 +272,7 @@ def test_source_listing_empty_error_and_readonly_roles(live_server_url: str) -> 
         errors = _attach_console_error_tracker(page_empty)
         _install_source_mocks(page_empty, ws_role="owner", initial_sources=[])
         page_empty.goto(f"{live_server_url}/web/workspace.html#sources/{APP_ID}")
-        page_empty.wait_for_selector("text=No sources registered.")
+        page_empty.wait_for_selector("text=No active sources for this application.")
         assert page_empty.locator("#source").is_visible()
         assert errors == []
         page_empty.close()
@@ -391,19 +391,17 @@ def test_source_purge_cancel_confirm_revision_refresh_and_polling_completed(live
             require_bumped_revision_after_purge=True,
         )
 
-        # First cancel confirmation -> no DELETE sent
-        dialog_decision = {"accept": False}
-        page.on("dialog", lambda d: d.accept() if dialog_decision["accept"] else d.dismiss())
-
+        # First cancel the application's custom confirmation dialog -> no DELETE sent
         page.goto(f"{live_server_url}/web/workspace.html#sources/{APP_ID}")
         page.wait_for_selector(f"button[data-purge-source='{SRC_1}']")
         page.click(f"button[data-purge-source='{SRC_1}']")
+        page.locator("dialog.live-modal [data-confirm-cancel]").click()
         assert page.locator(f"[data-source-id='{SRC_1}']").is_visible()
         assert not any(r["method"] == "DELETE" for r in recorded["requests"])
 
         # Now accept confirmation -> DELETE with CSRF, immediate revocation, 202 queued (NOT completed), revision refreshed
-        dialog_decision["accept"] = True
         page.click(f"button[data-purge-source='{SRC_1}']")
+        page.locator("dialog.live-modal [data-confirm-ok]").click()
         page.wait_for_selector(f"#purge-tasks [data-purge-task-id='{TASK_1}']")
         assert page.locator(f"#sources-list [data-source-id='{SRC_1}']").count() == 0
         assert page.locator(f"#purge-tasks [data-purge-task-id='{TASK_1}']:has-text('queued')").is_visible()
@@ -452,10 +450,9 @@ def test_source_purge_failed_state_and_navigation_stops_polling(live_server_url:
         browser = pw.chromium.launch()
         page = browser.new_page()
         _install_source_mocks(page, ws_role="owner", purge_task_sequence=poll_seq)
-        page.on("dialog", lambda d: d.accept())
-
         page.goto(f"{live_server_url}/web/workspace.html#sources/{APP_ID}")
         page.click(f"button[data-purge-source='{SRC_1}']")
+        page.locator("dialog.live-modal [data-confirm-ok]").click()
         page.wait_for_selector(f"#purge-tasks [data-purge-task-id='{TASK_1}']:has-text('OBJECT_DELETE_ERROR')", timeout=6000)
         assert page.locator(f"#purge-tasks [data-purge-task-id='{TASK_1}']:has-text('failed')").is_visible()
 

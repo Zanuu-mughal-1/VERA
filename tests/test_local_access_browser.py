@@ -74,10 +74,19 @@ def test_two_browser_access_and_recovery(web_app, monkeypatch, tmp_path):
             assert member.evaluate("document.documentElement.scrollWidth <= innerWidth")
             owner.click("#refresh-access")
             owner.wait_for_selector(f'[data-member-form="{uid}"]')
-            owner.goto(origin+"/web/workspace.html#new")
+            owner.goto(origin+"/web/workspace.html?demo=1#new")
             for key, value in dict(title="Engineer", skills="Python", responsibilities="Build tools").items():
                 owner.fill(f"#new [name={key}]",value)
-            owner.click("#new button")
+            with owner.expect_response(
+                lambda r: r.url.endswith("/api/v1/jobs") and r.request.method == "POST"
+            ) as create_job:
+                owner.click("#new button")
+            assert create_job.value.status == 201
+            owner.wait_for_url(
+                lambda url: urlsplit(url).path.endswith("/workspace.html")
+                and urlsplit(url).fragment.startswith("job/")
+            )
+            owner.wait_for_selector("#grants-panel summary")
             owner.click("#grants-panel summary")
             job_url = owner.url
             member.reload()

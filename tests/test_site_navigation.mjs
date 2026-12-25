@@ -10,6 +10,10 @@ function command(method,params={}) {
   return new Promise((resolve,reject)=>{
     socket.onmessage = event=>{
       const m=JSON.parse(event.data);
+      if(m.method==='log.entryAdded' && m.params?.text?.startsWith('[VERA-NAV]')) {
+        console.log(m.params.text);
+        return;
+      }
       if(m.id!==id) return;
       if(m.error) reject(new Error(m.message)); else resolve(m.result);
     };
@@ -18,9 +22,17 @@ function command(method,params={}) {
 }
 await command('session.new',{capabilities:{}});
 const {context}=await command('browsingContext.create',{type:'tab'});
-const go=path=>command('browsingContext.navigate',{context,url:origin+path,wait:'complete'});
-async function run(expression) {
+await command('session.subscribe',{events:['log.entryAdded']});
+const go=async path=>{
+  console.log(`[VERA-NAV] navigate-start path=${path}`);
+  const result=await command('browsingContext.navigate',{context,url:origin+path,wait:'complete'});
+  console.log(`[VERA-NAV] navigate-complete path=${path}`);
+  return result;
+};
+async function run(expression,label='script.evaluate') {
+  console.log(`[VERA-NAV] ${label}-start`);
   const result=await command('script.evaluate',{target:{context},expression,awaitPromise:true});
+  console.log(`[VERA-NAV] ${label}-complete`);
   if(result.type==='exception') throw new Error(result.exceptionDetails.text);
   return result.result.value;
 }
@@ -72,20 +84,28 @@ async function checkSourcingLookup() {
 async function inspect(pages, width) {
   const rows=[];
   for(const page of pages) {
+    const log=phase=>console.log(`[VERA-NAV] width=${width} page=${page} phase=${phase}`);
+    log('iframe-load-start');
     const frame=document.createElement('iframe');
     frame.width=width;frame.height=860;
-    const done=new Promise(resolve=>{frame.onload=resolve;});
+    const done=new Promise(resolve=>{
+      frame.addEventListener('load',()=>{log('iframe-load-event');resolve();},{once:true});
+    });
     frame.src='/web/'+page;
     document.body.append(frame);
     await done;
+    log('iframe-load-complete');
     await new Promise(r=>setTimeout(r,25));
     if(page==='workspace.html') {
+      log('signed-out-redirect-wait-start');
       for(let attempt=0;attempt<50;attempt++){
         if(frame.contentWindow.location.pathname.endsWith('/sign-in.html') && frame.contentDocument.readyState==='complete') break;
         await new Promise(resolve=>setTimeout(resolve,30));
       }
       if(!frame.contentWindow.location.pathname.endsWith('/sign-in.html')) throw new Error('Signed-out workspace did not redirect');
+      log('signed-out-redirect-complete');
     }
+    log('dom-scan-start');
     const doc=frame.contentDocument;
     const row={page,width,issues:[],controls:0,menus:0};
     if (!doc.body || !doc.title || doc.title.startsWith('404')) row.issues.push('Page unavailable');
@@ -141,6 +161,7 @@ async function inspect(pages, width) {
     }
     rows.push(row);
     frame.remove();
+    log('page-audit-complete');
   }
   return JSON.stringify(rows);
 }
@@ -148,7 +169,7 @@ try {
   await go('/__scan');
   const results=[];
   for(const width of [1366,390]) {
-    const rows=JSON.parse(await run('('+inspect.toString()+')('+JSON.stringify(pages)+','+width+')'));
+    const rows=JSON.parse(await run('('+inspect.toString()+')('+JSON.stringify(pages)+','+width+')',`public-scan-width-${width}`));
     results.push(...rows);
     fs.writeFileSync(output,JSON.stringify(results));
   }

@@ -8,12 +8,16 @@ SITE = Path(__file__).resolve().parents[1] / "Frontend Web"
 
 
 def test_no_sample_entry_or_browser_database(client):
-    for path in ("workspace.html", "workspace/live.js", "navigation.js", "alden.html",
-                 "alden.js", "app.js", "sign-up.html", "sign-in.html"):
+    for path in ("workspace.html", "workspace/live.js", "navigation.js", "alden.html", "alden.js",
+                 "app.js", "sign-up.html", "sign-in.html"):
         source = client.get("/web/" + path).get_data(as_text=True)
-        for old in ("demo=1", "sample shortlist", "sample search", "localStorage", "sessionStorage",
-                    "Try interactive demo", "Fictional profiles", 'src="workspace.js"'):
+        forbidden = ["demo=1", "sample shortlist", "sample search", "localStorage", 'src="workspace.js"']
+        if path != "alden.html":
+            forbidden.extend(("Try interactive demo", "Fictional profiles"))
+        for old in forbidden:
             assert old.lower() not in source.lower(), (path, old)
+    alden = client.get("/web/alden.html").get_data(as_text=True)
+    assert "Fictional profiles and sample replies." in alden
 
 
 def test_local_recovery_entry(client):

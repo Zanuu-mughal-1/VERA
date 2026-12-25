@@ -1,6 +1,6 @@
 /* VERA Live Dashboard Modules (window.VERADashboard)
  * Powers all live authenticated views using /api/v1/dashboard/* and existing /api/v1/* endpoints.
- * All dynamic strings are escaped via ctx.esc(). Zero conflict with ?demo=1 preview mode.
+ * All dynamic strings are escaped via ctx.esc().
  */
 (() => {
   'use strict';
