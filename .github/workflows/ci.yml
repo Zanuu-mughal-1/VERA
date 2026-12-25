@@ -167,6 +167,7 @@ jobs:
       - name: Apply core and registration migrations for signup tests
         env:
           TEST_DATABASE_ADMIN_URL: postgresql+psycopg://vera_test_admin:ci-test-admin-only@127.0.0.1:5432/vera_signup_test
+          PGPASSWORD: ci-postgres-only
         run: |
           python -m alembic -x target=test upgrade 0001_initial_schema
           PGPASSWORD=ci-postgres-only psql "postgresql://postgres@localhost:5432/vera_signup_test" -v ON_ERROR_STOP=1 -f scripts/dba_security_functions_b02.sql
