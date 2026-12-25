@@ -395,7 +395,7 @@ def test_source_purge_cancel_confirm_revision_refresh_and_polling_completed(live
         page.goto(f"{live_server_url}/web/workspace.html#sources/{APP_ID}")
         page.wait_for_selector(f"button[data-purge-source='{SRC_1}']")
         page.click(f"button[data-purge-source='{SRC_1}']")
-        page.locator("dialog.live-modal [data-confirm-cancel]").click()
+        page.locator("dialog.live-modal").get_by_role("button", name="Cancel", exact=True).click()
         assert page.locator(f"[data-source-id='{SRC_1}']").is_visible()
         assert not any(r["method"] == "DELETE" for r in recorded["requests"])
 

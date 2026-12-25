@@ -1,6 +1,7 @@
 """Local entry points and optional rendering checks for every public page."""
 import os
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -82,8 +83,20 @@ def test_public_pages_in_firefox(tmp_path, web_app):
             except OSError:
                 time.sleep(.1)
         pages = sorted(p.relative_to(SITE).as_posix() for p in SITE.rglob("*.html"))
-        subprocess.run(["node", str(Path(__file__).with_suffix(".mjs")), f"http://127.0.0.1:{server.server_port}",
-                        str(debug), str(report)], input=json.dumps(pages),text=True,timeout=300,check=True)
+        try:
+            subprocess.run(["node", str(Path(__file__).with_suffix(".mjs")), f"http://127.0.0.1:{server.server_port}",
+                            str(debug), str(report)], input=json.dumps(pages),text=True,timeout=300,check=True,
+                           capture_output=True)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            stdout = exc.stdout or ""
+            stderr = exc.stderr or ""
+            if isinstance(stdout, bytes):
+                stdout = stdout.decode(errors="replace")
+            if isinstance(stderr, bytes):
+                stderr = stderr.decode(errors="replace")
+            print(stdout, end="", flush=True)
+            print(stderr, end="", file=sys.stderr, flush=True)
+            raise
         rows = json.loads(report.read_text())
         assert len(rows) == 2 * len(pages)
         failures = [(r["page"],r["width"],r["issues"]) for r in rows if r["issues"]]

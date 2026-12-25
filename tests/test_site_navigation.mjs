@@ -4,7 +4,9 @@ import fs from 'node:fs';
 const [origin, port, output] = process.argv.slice(2);
 const pages = JSON.parse(fs.readFileSync(0,'utf8'));
 const socket = new WebSocket('ws://127.0.0.1:'+port+'/session');
+console.log('[VERA-NAV] websocket-open-start');
 await new Promise((resolve,reject)=>{socket.onopen=resolve;socket.onerror=reject;});
+console.log('[VERA-NAV] websocket-open-complete');
 let id=0;
 function command(method,params={}) {
   return new Promise((resolve,reject)=>{
@@ -20,9 +22,15 @@ function command(method,params={}) {
     socket.send(JSON.stringify({id:++id, method,params}));
   });
 }
-await command('session.new',{capabilities:{}});
-const {context}=await command('browsingContext.create',{type:'tab'});
-await command('session.subscribe',{events:['log.entryAdded']});
+async function tracedCommand(label,method,params={}) {
+  console.log(`[VERA-NAV] ${label}-start`);
+  const result=await command(method,params);
+  console.log(`[VERA-NAV] ${label}-complete`);
+  return result;
+}
+await tracedCommand('session-new','session.new',{capabilities:{}});
+const {context}=await tracedCommand('browsing-context-create','browsingContext.create',{type:'tab'});
+await tracedCommand('log-subscribe','session.subscribe',{events:['log.entryAdded']});
 const go=async path=>{
   console.log(`[VERA-NAV] navigate-start path=${path}`);
   const result=await command('browsingContext.navigate',{context,url:origin+path,wait:'complete'});
