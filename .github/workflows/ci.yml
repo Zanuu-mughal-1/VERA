@@ -6,9 +6,17 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Check out repository
@@ -25,15 +33,77 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Compile backend and frontend Python modules
+        run: python -m compileall -q app frontend scripts
+
       - name: Run backend tests (excluding PostgreSQL integration)
         run: python -m pytest -m "not pg" -q
 
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Audit declared Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pip-audit
+          pip-audit -r requirements.txt --strict
+
+  browser-integration-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+
+      - name: Set up Node for the public-site navigation test
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install application and browser test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt playwright
+          python -m playwright install --with-deps chromium firefox
+
+      - name: Set Firefox executable for the WebDriver BiDi test
+        shell: bash
+        run: |
+          echo "VERA_TEST_FIREFOX=$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.firefox.executable_path); p.stop()')" >> "$GITHUB_ENV"
+
+      - name: Run browser journeys with isolated API fixtures
+        run: >-
+          python -m pytest -q
+          tests/test_p1_p2_browser_e2e.py
+          tests/test_p5_export_buttons_browser_e2e.py
+          tests/test_source_panel_browser_e2e.py
+          tests/test_team_panel_browser_e2e.py
+          tests/test_site_navigation.py
+
   postgres-integration-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     services:
       postgres:
-        image: postgres:16
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci-postgres-only
@@ -59,41 +129,76 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          python -m pip install -r requirements.txt playwright
+          python -m playwright install --with-deps chromium
 
-      - name: Create disposable test database
+      - name: Create disposable test databases
         env:
           PGPASSWORD: ci-postgres-only
-        run: createdb -h localhost -p 5432 -U postgres -O postgres vera_test
+        run: |
+          createdb -h 127.0.0.1 -p 5432 -U postgres -O postgres vera_test
+          createdb -h 127.0.0.1 -p 5432 -U postgres -O postgres vera_signup_test
 
-      - name: Provision test database roles and extension
+      - name: Provision test database roles
         env:
           PGPASSWORD: ci-postgres-only
         run: |
           psql "postgresql://postgres@localhost:5432/vera_test" -v ON_ERROR_STOP=1 -f scripts/dba_bootstrap_b02.sql
           psql "postgresql://postgres@localhost:5432/vera_test" -v ON_ERROR_STOP=1 -f scripts/dba_bootstrap_test_roles_b02.sql
+          psql "postgresql://postgres@localhost:5432/vera_signup_test" -v ON_ERROR_STOP=1 -f scripts/dba_bootstrap_b02.sql
+          psql "postgresql://postgres@localhost:5432/vera_signup_test" -v ON_ERROR_STOP=1 -f scripts/dba_bootstrap_test_roles_b02.sql
           psql "postgresql://postgres@localhost:5432/vera_test" -v ON_ERROR_STOP=1 \
             -c "ALTER ROLE vera_test_admin PASSWORD 'ci-test-admin-only'; ALTER ROLE vera_app PASSWORD 'ci-test-app-only';"
+          psql "postgresql://postgres@localhost:5432/vera_signup_test" -v ON_ERROR_STOP=1 \
+            -c "ALTER ROLE vera_test_admin PASSWORD 'ci-test-admin-only'; ALTER ROLE vera_app PASSWORD 'ci-test-app-only'; ALTER ROLE vera_operator PASSWORD 'ci-operator-only'; GRANT CONNECT, TEMP ON DATABASE vera_signup_test TO vera_operator;"
 
-      - name: Apply initial schema migration
+      - name: Apply core schema and security migrations
         env:
-          TEST_DATABASE_ADMIN_URL: postgresql+psycopg://vera_test_admin:ci-test-admin-only@localhost:5432/vera_test
-        run: python -m alembic -x target=test upgrade 0001_initial_schema
-
-      - name: Install DBA security functions
-        env:
-          PGPASSWORD: ci-postgres-only
-        run: psql "postgresql://postgres@localhost:5432/vera_test" -v ON_ERROR_STOP=1 -f scripts/dba_security_functions_b02.sql
-
-      - name: Apply security and data foundation migrations
-        env:
-          TEST_DATABASE_ADMIN_URL: postgresql+psycopg://vera_test_admin:ci-test-admin-only@localhost:5432/vera_test
+          TEST_DATABASE_ADMIN_URL: postgresql+psycopg://vera_test_admin:ci-test-admin-only@127.0.0.1:5432/vera_test
         run: |
+          python -m alembic -x target=test upgrade 0001_initial_schema
+          PGPASSWORD=ci-postgres-only psql "postgresql://postgres@localhost:5432/vera_test" -v ON_ERROR_STOP=1 -f scripts/dba_security_functions_b02.sql
           python -m alembic -x target=test upgrade 0002_security_rls_and_functions
           python -m alembic -x target=test upgrade 0003_b03_data_foundation
+          PGPASSWORD=ci-postgres-only psql "postgresql://postgres@localhost:5432/vera_test" -v ON_ERROR_STOP=1 -f scripts/dba_bootstrap_b04_pgvector.sql
+          python -m alembic -x target=test upgrade 0004_b04_retrieval
+          python -m alembic -x target=test upgrade 0005_b04_relationship_integrity
 
-      - name: Run PostgreSQL integration tests serially
+      - name: Apply core and registration migrations for signup tests
         env:
-          TEST_DATABASE_ADMIN_URL: postgresql+psycopg://vera_test_admin:ci-test-admin-only@localhost:5432/vera_test
-          TEST_DATABASE_URL: postgresql+psycopg://vera_app:ci-test-app-only@localhost:5432/vera_test
-        run: python -m pytest -m pg -q
+          TEST_DATABASE_ADMIN_URL: postgresql+psycopg://vera_test_admin:ci-test-admin-only@127.0.0.1:5432/vera_signup_test
+        run: |
+          python -m alembic -x target=test upgrade 0001_initial_schema
+          PGPASSWORD=ci-postgres-only psql "postgresql://postgres@localhost:5432/vera_signup_test" -v ON_ERROR_STOP=1 -f scripts/dba_security_functions_b02.sql
+          python -m alembic -x target=test upgrade 0002_security_rls_and_functions
+          python -m alembic -x target=test upgrade 0003_b03_data_foundation
+          PGPASSWORD=ci-postgres-only psql "postgresql://postgres@localhost:5432/vera_signup_test" -v ON_ERROR_STOP=1 -f scripts/dba_bootstrap_b04_pgvector.sql
+          python -m alembic -x target=test upgrade 0004_b04_retrieval
+          python -m alembic -x target=test upgrade 0005_b04_relationship_integrity
+          python -m alembic -c alembic-registration.ini -x target=test upgrade head
+          PGPASSWORD=ci-postgres-only psql "postgresql://postgres@localhost:5432/vera_signup_test" -v ON_ERROR_STOP=1 \
+            -c "SET vera.registration_allow_db = 'vera_signup_test';" -f scripts/dba_basic_registration_security.sql
+          PGOPTIONS="-c vera.onboarding_allow_db=vera_signup_test -c vera.recovery_allow_db=vera_signup_test" \
+            psql "postgresql://postgres@localhost:5432/vera_signup_test" -v ON_ERROR_STOP=1 \
+            -f scripts/dba_workspace_onboarding.sql -f scripts/dba_workspace_invitations.sql -f scripts/dba_recovery.sql
+          PGOPTIONS="-c vera.recruiting_allow_db=vera_signup_test" \
+            psql "postgresql://postgres@localhost:5432/vera_signup_test" -v ON_ERROR_STOP=1 \
+            -f scripts/dba_recruiting.sql
+
+      - name: Run core PostgreSQL integration tests
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql+psycopg://vera_test_admin:ci-test-admin-only@127.0.0.1:5432/vera_test
+          TEST_DATABASE_URL: postgresql+psycopg://vera_app:ci-test-app-only@127.0.0.1:5432/vera_test
+        run: python -m pytest -m pg -q --ignore=tests/test_basic_registration_postgres.py
+
+      - name: Run registration, onboarding, recovery, and browser integration tests
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql+psycopg://vera_test_admin:ci-test-admin-only@127.0.0.1:5432/vera_signup_test
+          TEST_DATABASE_URL: postgresql+psycopg://vera_app:ci-test-app-only@127.0.0.1:5432/vera_signup_test
+          TEST_OPERATOR_URL: postgresql+psycopg://vera_operator:ci-operator-only@127.0.0.1:5432/vera_signup_test
+          VERA_TEST_RECRUITING: "1"
+        run: >-
+          python -m pytest -m pg -q
+          tests/test_basic_registration_postgres.py
+          tests/test_workspace_onboarding.py
+          tests/test_local_access_browser.py
