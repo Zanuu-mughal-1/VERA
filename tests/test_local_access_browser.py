@@ -1,4 +1,4 @@
-"""Two isolated browser processes against the disposable local registration database."""
+"""Authenticated browser journeys against the disposable local registration database."""
 import os
 import secrets
 import threading
@@ -16,8 +16,8 @@ from app.config import get_settings
 from scripts.run_workspace_requests import process_one
 
 
-@pytest.mark.pg
-def test_two_browser_access_and_recovery(web_app, monkeypatch, tmp_path):
+@pytest.fixture
+def workspace_owner(web_app, monkeypatch):
     if not os.getenv("TEST_OPERATOR_URL"):
         pytest.skip("Run with the dedicated onboarding database and Playwright")
     browser_api = pytest.importorskip("playwright.sync_api")
@@ -35,8 +35,6 @@ def test_two_browser_access_and_recovery(web_app, monkeypatch, tmp_path):
     server = make_server("127.0.0.1", 0, web_app.app, threaded=True)
     origin = f"http://127.0.0.1:{server.server_port}"
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    artifacts = Path(os.getenv("VERA_ACCESS_ARTIFACTS", tmp_path))
-    artifacts.mkdir(exist_ok=True, parents=True)
 
     def signup(page):
         email = f"{uuid4()}@example.org"
@@ -48,16 +46,9 @@ def test_two_browser_access_and_recovery(web_app, monkeypatch, tmp_path):
         return email, page.locator("input[readonly]").input_value()
 
     try:
-        with (
-            browser_api.sync_playwright() as pw,
-            closing(pw.chromium.launch()) as a,
-            closing(pw.chromium.launch()) as b,
-            closing(b.new_context(viewport={"width": 390, "height": 844})) as member_context,
-        ):
-            owner = a.new_page(viewport={"width":1366,"height":850})
-            member = member_context.new_page()
-            for page in (owner,member):
-                page.set_default_timeout(8000)
+        with browser_api.sync_playwright() as pw, closing(pw.chromium.launch()) as browser:
+            owner = browser.new_page(viewport={"width": 1366, "height": 850})
+            owner.set_default_timeout(8000)
             signup(owner)
             owner.fill("#first-workspace input", "Willow Studio")
             with owner.expect_response(lambda r: r.url.endswith("/api/v1/workspaces") and r.request.method == "POST") as result:
@@ -66,6 +57,71 @@ def test_two_browser_access_and_recovery(web_app, monkeypatch, tmp_path):
             assert process_one(operator)
             owner.reload()
             owner.wait_for_selector('a[href="#new"]')
+            yield owner, origin, pw, operator, signup
+    finally:
+        operator.dispose()
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.pg
+def test_authenticated_job_document_import(workspace_owner, monkeypatch):
+    from playwright.sync_api import expect
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, 'openai_api_key', '')
+    monkeypatch.setattr(settings, 'anthropic_api_key', '')
+    owner, origin, *_ = workspace_owner
+    # Observe real requests without routing them. Import must never submit a run.
+    posts = []
+    owner.on("request", lambda req: posts.append(req.url) if req.method == "POST" else None)
+    owner.goto(origin + "/web/evaluate.html")
+    expect(owner.locator("#session.connected")).to_be_visible()
+    document = owner.locator("#document")
+    expect(document).to_be_enabled()
+    endpoint = origin + "/api/v1/job-document"
+
+    def upload(name, mime, content):
+        with owner.expect_response(
+            lambda r: r.url == endpoint and r.request.method == "POST"
+        ) as result:
+            document.set_input_files({"name": name, "mimeType": mime, "buffer": content})
+        response = result.value
+        assert response.request.headers["content-type"].startswith("multipart/form-data;")
+        return response
+
+    text = "# Job title: Data Engineer\nBuild pipelines.\nRequired skills:\n- Python\n- SQL"
+    response = upload("role.md", "text/markdown", text.encode())
+    assert response.status == 200
+    assert response.json()["text"] == text
+    expect(owner.locator("#details")).to_be_visible()
+    expect(owner.locator("#filename")).to_have_text("role.md")
+    expect(owner.locator("#title")).to_have_value("Data Engineer")
+    expect(owner.locator("#description")).to_have_value(text)
+    expect(owner.locator("#skills")).to_have_value("Python\nSQL")
+
+    expect(document).to_be_enabled()
+    invalid = upload("blank.txt", "text/plain", b"  \n")
+    assert invalid.status == 422
+    error = invalid.json()["error"]
+    assert error["code"] == "VALIDATION_ERROR"
+    assert error["message"] == "No readable text found. Paste the job description instead."
+    expect(owner.locator("#jobError")).to_have_text(error["message"])
+    expect(owner.locator("#description")).to_have_value(text)
+    expect(owner.locator("#start")).to_be_disabled()
+    assert posts == [endpoint, endpoint]
+
+
+@pytest.mark.pg
+def test_two_browser_access_and_recovery(workspace_owner, tmp_path):
+    owner, origin, pw, operator, signup = workspace_owner
+    artifacts = Path(os.getenv("VERA_ACCESS_ARTIFACTS", tmp_path))
+    artifacts.mkdir(exist_ok=True, parents=True)
+
+    with closing(pw.chromium.launch()) as browser:
+        with closing(browser.new_context(viewport={"width": 390, "height": 844})) as member_context:
+            member = member_context.new_page()
+            member.set_default_timeout(8000)
             email, uid = signup(member)
             owner.click('a[href="#team"]:visible')
             owner.fill("#member-add input",uid)
@@ -164,7 +220,3 @@ def test_two_browser_access_and_recovery(web_app, monkeypatch, tmp_path):
             sibling.wait_for_url("**/sign-in.html",timeout=5000)
             assert member.request.get(origin+"/api/v1/auth/me").status == 401
             assert owner.request.get(origin+"/api/v1/auth/me").status == 200
-    finally:
-        operator.dispose()
-        server.shutdown()
-        server.server_close()
