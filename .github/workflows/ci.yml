@@ -203,7 +203,7 @@ jobs:
           TEST_OPERATOR_URL: postgresql+psycopg://vera_operator:ci-operator-only@127.0.0.1:5432/vera_signup_test
           VERA_TEST_RECRUITING: "1"
         run: >-
-          python -m pytest -m pg -q
+          python -m pytest -m pg -v -ra
           tests/test_basic_registration_postgres.py
           tests/test_workspace_onboarding.py
           tests/test_local_access_browser.py

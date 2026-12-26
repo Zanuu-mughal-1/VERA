@@ -112,6 +112,116 @@ def test_authenticated_job_document_import(workspace_owner, monkeypatch):
     assert posts == [endpoint, endpoint]
 
 
+@pytest.fixture
+def resume_store(web_app, monkeypatch, tmp_path):
+    from tempfile import TemporaryDirectory
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "openai_api_key", "")
+    monkeypatch.setattr(settings, "anthropic_api_key", "")
+    monkeypatch.setattr(settings, "retrieval_enabled", False)
+    with TemporaryDirectory(dir=tmp_path) as root:
+        monkeypatch.setitem(web_app.app.config, "VERA_SOURCE_STORAGE_ROOT", root)
+        monkeypatch.setattr(settings, "source_storage_root", root)
+        yield Path(root)
+
+
+def _synthetic_resume_pdf():
+    import pymupdf
+
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((72, 72), (
+            "Synthetic Data Engineer\nSkills: Python, SQL, PostgreSQL\nExperience\n"
+            "Built ingestion pipelines with automated validation and reporting.\n"
+            "Maintained database indexes and monitored daily batch processing.\n"
+            "Designed data quality checks and documented recovery procedures.\n"
+            "Tested schema compatibility and deployed services using containers."
+        ))
+        return pdf.tobytes()
+
+
+@pytest.mark.pg
+def test_authenticated_resume_upload_to_storage(resume_store, workspace_owner):
+    from hashlib import sha256
+    from uuid import UUID
+
+    from playwright.sync_api import expect
+    from app.storage.object_store import build_source_object_key, read_verified_source_object
+
+    owner, origin, *_ = workspace_owner
+    api = origin + "/api/v1"
+    session = owner.request.get(api + "/auth/me")
+    assert session.status == 200
+    me = session.json()
+    workspace_id = me["active_workspace_id"]
+    assert workspace_id and me["workspace_role"] == "owner"
+
+    # Use the browser's authenticated session for setup, then reload the workspace
+    # from a fresh document so the UI picks up the post-creation permission revision.
+    job = owner.request.post(api + "/jobs", headers={"X-CSRF-Token": me["csrf_token"]}, data={
+        "title": "Synthetic Data Engineer", "responsibilities": ["Build pipelines"],
+        "requirements": [{"id": "req_1", "skill": "Python", "kind": "must_have",
+                          "weight": 10, "aliases": []}],
+    })
+    assert job.status == 201
+    job_id = job.json()["job_id"]
+    owner.goto(origin + "/web/")
+    owner.goto(origin + "/web/workspace.html#intake/" + job_id)
+    owner.fill("#intake [name=reference]", "SYNTHETIC-001")
+    applications = f"{api}/jobs/{job_id}/applications"
+    with owner.expect_response(lambda r: r.url == applications and r.request.method == "POST") as intake:
+        owner.click("#intake button")
+    assert intake.value.status == 200
+    app_id = intake.value.json()["application_id"]
+    endpoint = f"{api}/applications/{app_id}/sources"
+
+    def upload(content):
+        owner.fill("#source [name=source_key]", "synthetic-resume")
+        owner.set_input_files("#source [name=file]", {
+            "name": "synthetic.pdf", "mimeType": "application/pdf", "buffer": content,
+        })
+        with owner.expect_response(lambda r: r.url == endpoint and r.request.method == "POST") as result:
+            owner.click("#source button")
+        return result.value
+
+    invalid = upload(b"not a PDF")
+    assert invalid.status == 422
+    error = invalid.json()["error"]
+    assert error["code"] == "VALIDATION_ERROR" and "%PDF-" in error["message"]
+    expect(owner.locator("#live-alert")).to_have_text(error["message"])
+    assert owner.request.get(endpoint).json()["sources"] == []
+    assert not any(p.is_file() for p in resume_store.rglob("*"))
+
+    pdf = _synthetic_resume_pdf()
+    digest = sha256(pdf).hexdigest()
+    response = upload(pdf)
+    assert response.status == 201
+    source = response.json()
+    assert source["created"] is True and source["version"] == 1
+    assert source["workspace_id"] == workspace_id
+    assert source["job_id"] == job_id and source["application_id"] == app_id
+    assert source["kind"] == "resume" and source["source_key"] == "synthetic-resume"
+    assert source["content_sha256"] == digest
+    assert source["processing_state"] == "chunked" and source["passage_count"] > 0
+    source_id = source["source_id"]
+    expect(owner.locator(f'#sources-list [data-source-id="{source_id}"] strong')).to_have_text("synthetic-resume")
+
+    # Confirm committed registration via a separate authorized read and verify
+    # the original bytes under the session's workspace, independently of the POST.
+    listing = owner.request.get(endpoint)
+    assert listing.status == 200
+    registered, = listing.json()["sources"]
+    assert registered["source_id"] == source_id and registered["current_version"] == 1
+    key = build_source_object_key(
+        workspace_id=UUID(workspace_id), source_id=UUID(source_id), version=1,
+        content_sha256=digest, suffix=".pdf",
+    )
+    assert read_verified_source_object(
+        object_key=key, expected_sha256=digest, storage_root=resume_store,
+    ) == pdf
+
+
 @pytest.mark.pg
 def test_two_browser_access_and_recovery(workspace_owner, tmp_path):
     owner, origin, pw, operator, signup = workspace_owner
