@@ -4,22 +4,45 @@ import fs from 'node:fs';
 const [origin, port, output] = process.argv.slice(2);
 const pages = JSON.parse(fs.readFileSync(0,'utf8'));
 const socket = new WebSocket('ws://127.0.0.1:'+port+'/session');
-console.log('[VERA-NAV] websocket-open-start');
-await new Promise((resolve,reject)=>{socket.onopen=resolve;socket.onerror=reject;});
-console.log('[VERA-NAV] websocket-open-complete');
+// Commands are sequential. Keep transport failures tied to the active operation.
+async function waitForBiDi(label, timeoutMs, start) {
+  let timer;
+  try {
+    return await new Promise((resolve,reject)=>{
+      timer=setTimeout(()=>reject(new Error(`timed out after ${timeoutMs} ms`)),timeoutMs);
+      socket.onerror=event=>reject(new Error(event.message || 'WebSocket error'));
+      socket.onclose=event=>reject(new Error(`WebSocket closed (${event.code}) ${event.reason}`));
+      start(resolve,reject);
+    });
+  } catch (error) {
+    throw new Error(`[VERA-NAV] ${label}: ${error.message}`, {cause:error});
+  } finally {
+    clearTimeout(timer);
+    socket.onopen=socket.onmessage=socket.onerror=socket.onclose=null;
+  }
+}
 let id=0;
 function command(method,params={}) {
-  return new Promise((resolve,reject)=>{
+  const requestId=++id;
+  // A single evaluation can scan every public page at one viewport width.
+  const timeoutMs=method==='script.evaluate' ? 120000 : 30000;
+  return waitForBiDi(`${method} id=${requestId}`,timeoutMs,(resolve,reject)=>{
+    if(socket.readyState!==WebSocket.OPEN) throw new Error('WebSocket is not open');
     socket.onmessage = event=>{
-      const m=JSON.parse(event.data);
+      let m;
+      try { m=JSON.parse(event.data); }
+      catch { return reject(new Error('Invalid BiDi JSON response')); }
+      if(!m || typeof m!=='object') return reject(new Error('Invalid BiDi response'));
       if(m.method==='log.entryAdded' && m.params?.text?.startsWith('[VERA-NAV]')) {
         console.log(m.params.text);
         return;
       }
-      if(m.id!==id) return;
-      if(m.error) reject(new Error(m.message)); else resolve(m.result);
+      if(m.id!==requestId) return;
+      if(m.error) reject(new Error(`${m.error}: ${m.message}`));
+      else if(!('result' in m)) reject(new Error('Missing BiDi result'));
+      else resolve(m.result);
     };
-    socket.send(JSON.stringify({id:++id, method,params}));
+    socket.send(JSON.stringify({id:requestId, method,params}));
   });
 }
 async function tracedCommand(label,method,params={}) {
@@ -28,9 +51,7 @@ async function tracedCommand(label,method,params={}) {
   console.log(`[VERA-NAV] ${label}-complete`);
   return result;
 }
-await tracedCommand('session-new','session.new',{capabilities:{}});
-const {context}=await tracedCommand('browsing-context-create','browsingContext.create',{type:'tab'});
-await tracedCommand('log-subscribe','session.subscribe',{events:['log.entryAdded']});
+let context;
 const go=async path=>{
   console.log(`[VERA-NAV] navigate-start path=${path}`);
   const result=await command('browsingContext.navigate',{context,url:origin+path,wait:'complete'});
@@ -40,8 +61,8 @@ const go=async path=>{
 async function run(expression,label='script.evaluate') {
   console.log(`[VERA-NAV] ${label}-start`);
   const result=await command('script.evaluate',{target:{context},expression,awaitPromise:true});
+  if(result.type==='exception') throw new Error(`script.evaluate (${label}): ${result.exceptionDetails.text}`);
   console.log(`[VERA-NAV] ${label}-complete`);
-  if(result.type==='exception') throw new Error(result.exceptionDetails.text);
   return result.result.value;
 }
 async function key(value) {
@@ -174,6 +195,12 @@ async function inspect(pages, width) {
   return JSON.stringify(rows);
 }
 try {
+  console.log('[VERA-NAV] websocket-open-start');
+  await waitForBiDi('websocket-open',15000,resolve=>{socket.onopen=resolve;});
+  console.log('[VERA-NAV] websocket-open-complete');
+  await tracedCommand('session-new','session.new',{capabilities:{}});
+  ({context}=await tracedCommand('browsing-context-create','browsingContext.create',{type:'tab'}));
+  await tracedCommand('log-subscribe','session.subscribe',{events:['log.entryAdded']});
   await go('/__scan');
   const results=[];
   for(const width of [1366,390]) {
