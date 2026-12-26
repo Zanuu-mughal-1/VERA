@@ -196,6 +196,14 @@ jobs:
           TEST_DATABASE_URL: postgresql+psycopg://vera_app:ci-test-app-only@127.0.0.1:5432/vera_test
         run: python -m pytest -m pg -q --ignore=tests/test_basic_registration_postgres.py
 
+      - name: Verify concurrent PostgreSQL worker claims
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql+psycopg://vera_test_admin:ci-test-admin-only@127.0.0.1:5432/vera_test
+          TEST_DATABASE_URL: postgresql+psycopg://vera_app:ci-test-app-only@127.0.0.1:5432/vera_test
+        run: >-
+          python -m pytest -m pg -v -ra
+          tests/test_b02_seeder.py::test_pg_workers_claim_distinct_tasks_while_first_claim_is_uncommitted
+
       - name: Run registration, onboarding, recovery, and browser integration tests
         env:
           TEST_DATABASE_ADMIN_URL: postgresql+psycopg://vera_test_admin:ci-test-admin-only@127.0.0.1:5432/vera_signup_test

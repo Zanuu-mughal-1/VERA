@@ -221,6 +221,24 @@ def test_authenticated_resume_upload_to_storage(resume_store, workspace_owner):
         object_key=key, expected_sha256=digest, storage_root=resume_store,
     ) == pdf
 
+    # An attachment is visible on the dashboard before any evaluation exists.
+    with owner.expect_response(
+        lambda r: urlsplit(r.url).path == "/api/v1/dashboard/candidates" and r.request.method == "GET"
+    ) as dashboard:
+        owner.goto(origin + "/web/workspace.html#candidates")
+    assert dashboard.value.status == 200
+    candidate, = dashboard.value.json()["candidates"]
+    assert candidate["application_id"] == app_id and candidate["job_id"] == job_id
+    assert candidate["display_label"] == "SYNTHETIC-001" and candidate["source_count"] == 1
+    assert candidate["latest_run_id"] is None and candidate["latest_score"] is None
+    assert candidate["verdict"] is None
+    row = owner.locator("tr").filter(has=owner.locator(f'[data-cand-pick="{app_id}"]'))
+    expect(row.locator("strong")).to_have_text(candidate["display_label"])
+    expect(row.locator(f'a[href="#job/{job_id}"]')).to_have_text(candidate["job_title"])
+    expect(row.get_by_text("Unscored", exact=True)).to_be_visible()
+    expect(row).to_contain_text("1 src")
+    expect(row.locator('a[href^="#run/"]')).to_have_count(0)
+
 
 @pytest.mark.pg
 def test_two_browser_access_and_recovery(workspace_owner, tmp_path):
