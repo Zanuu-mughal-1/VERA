@@ -2,6 +2,7 @@
 import os
 import secrets
 import threading
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -47,10 +48,14 @@ def test_two_browser_access_and_recovery(web_app, monkeypatch, tmp_path):
         return email, page.locator("input[readonly]").input_value()
 
     try:
-        with browser_api.sync_playwright() as pw:
-            a, b = pw.chromium.launch(), pw.chromium.launch()
+        with (
+            browser_api.sync_playwright() as pw,
+            closing(pw.chromium.launch()) as a,
+            closing(pw.chromium.launch()) as b,
+            closing(b.new_context(viewport={"width": 390, "height": 844})) as member_context,
+        ):
             owner = a.new_page(viewport={"width":1366,"height":850})
-            member = b.new_page(viewport={"width":390,"height":844})
+            member = member_context.new_page()
             for page in (owner,member):
                 page.set_default_timeout(8000)
             signup(owner)
@@ -152,15 +157,13 @@ def test_two_browser_access_and_recovery(web_app, monkeypatch, tmp_path):
             member.fill("#password",new_password)
             member.click("#account button")
             member.wait_for_selector("#workspace")
-            sibling = member.context.new_page()
+            sibling = member_context.new_page()
             sibling.goto(origin+"/web/workspace.html#team")
             sibling.wait_for_selector("#logout")
             member.click("#logout")
             sibling.wait_for_url("**/sign-in.html",timeout=5000)
             assert member.request.get(origin+"/api/v1/auth/me").status == 401
             assert owner.request.get(origin+"/api/v1/auth/me").status == 200
-            a.close()
-            b.close()
     finally:
         operator.dispose()
         server.shutdown()
