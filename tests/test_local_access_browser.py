@@ -87,9 +87,13 @@ def test_two_browser_access_and_recovery(web_app, monkeypatch, tmp_path):
                 and urlsplit(url).fragment.startswith("job/")
             )
             revision_alert = owner.locator("#live-alert")
-            revision_alert.wait_for(state="visible")
-            assert revision_alert.inner_text() == "Workspace permission revision changed; refresh authorization."
-            owner.click("#live-retry")
+
+            def retry_revision_change():
+                revision_alert.wait_for(state="visible")
+                assert revision_alert.inner_text() == "Workspace permission revision changed; refresh authorization."
+                owner.click("#live-retry")
+
+            retry_revision_change()
             owner.wait_for_selector("#grants-panel summary")
             owner.click("#grants-panel summary")
             job_url = owner.url
@@ -98,16 +102,37 @@ def test_two_browser_access_and_recovery(web_app, monkeypatch, tmp_path):
             owner.select_option("#grant [name=user_id]",uid)
             owner.select_option("#grant [name=job_role]","interviewer")
             assert owner.locator("#grant [name=can_export]").is_disabled()
-            owner.click("#grant button")
+            # Grant writes also bump the workspace revision. Retry only the stale
+            # read through the UI, never the mutation or an arbitrary denial.
+            grants_path = f"/api/v1/jobs/{create_job.value.json()['job_id']}/grants"
+            with owner.expect_response(
+                lambda r: urlsplit(r.url).path == grants_path and r.request.method == "POST"
+            ) as grant:
+                owner.click("#grant button")
+            assert grant.value.status == 201
+            assert grant.value.json()["user_id"] == uid
             remove = f'button[data-remove-grant="{uid}"]'
+            owner.wait_for_selector(f'{remove}:visible, #live-alert:not(:empty):visible')
+            if revision_alert.is_visible():
+                retry_revision_change()
             owner.wait_for_selector(remove)
             member.goto(job_url)
             member.wait_for_selector("#job-access-summary")
             assert "Read-only" in member.locator("#job-access-summary").inner_text()
             assert "Export denied" in member.locator("#job-access-summary").inner_text()
             owner.screenshot(path=artifacts/"job-access.png")
-            owner.click(remove)
+            with owner.expect_response(
+                lambda r: urlsplit(r.url).path == f"{grants_path}/{uid}" and r.request.method == "DELETE"
+            ) as revoked:
+                owner.click(remove)
+            assert revoked.value.status == 200
+            assert revoked.value.json()["deleted"] is True
             owner.wait_for_selector(remove,state="detached")
+            owner.wait_for_selector("#grants-panel summary:visible, #live-alert:not(:empty):visible")
+            if revision_alert.is_visible():
+                retry_revision_change()
+            owner.wait_for_selector("#grants-panel summary")
+            assert owner.locator(remove).count() == 0
             member.reload()
             member.wait_for_selector("[role=alert]:not(:empty)")
             assert not member.locator("#job-access-summary").count()

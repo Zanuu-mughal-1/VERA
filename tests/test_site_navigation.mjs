@@ -1,74 +1,32 @@
-// Firefox WebDriver BiDi, driven against the isolated server in test_site_navigation.py.
+// Use the Firefox build and transport managed by the same Playwright release.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const [origin, port, output] = process.argv.slice(2);
+import {createRequire} from 'node:module';
+const {firefox}=createRequire(import.meta.url)('playwright');
+const [origin, output] = process.argv.slice(2);
 const pages = JSON.parse(fs.readFileSync(0,'utf8'));
-const socket = new WebSocket('ws://127.0.0.1:'+port+'/session');
-// Commands are sequential. Keep transport failures tied to the active operation.
-async function waitForBiDi(label, timeoutMs, start) {
-  let timer;
-  try {
-    return await new Promise((resolve,reject)=>{
-      timer=setTimeout(()=>reject(new Error(`timed out after ${timeoutMs} ms`)),timeoutMs);
-      socket.onerror=event=>reject(new Error(event.message || 'WebSocket error'));
-      socket.onclose=event=>reject(new Error(`WebSocket closed (${event.code}) ${event.reason}`));
-      start(resolve,reject);
-    });
-  } catch (error) {
-    throw new Error(`[VERA-NAV] ${label}: ${error.message}`, {cause:error});
-  } finally {
-    clearTimeout(timer);
-    socket.onopen=socket.onmessage=socket.onerror=socket.onclose=null;
-  }
-}
-let id=0;
-function command(method,params={}) {
-  const requestId=++id;
-  // A single evaluation can scan every public page at one viewport width.
-  const timeoutMs=method==='script.evaluate' ? 120000 : 30000;
-  return waitForBiDi(`${method} id=${requestId}`,timeoutMs,(resolve,reject)=>{
-    if(socket.readyState!==WebSocket.OPEN) throw new Error('WebSocket is not open');
-    socket.onmessage = event=>{
-      let m;
-      try { m=JSON.parse(event.data); }
-      catch { return reject(new Error('Invalid BiDi JSON response')); }
-      if(!m || typeof m!=='object') return reject(new Error('Invalid BiDi response'));
-      if(m.method==='log.entryAdded' && m.params?.text?.startsWith('[VERA-NAV]')) {
-        console.log(m.params.text);
-        return;
-      }
-      if(m.id!==requestId) return;
-      if(m.error) reject(new Error(`${m.error}: ${m.message}`));
-      else if(!('result' in m)) reject(new Error('Missing BiDi result'));
-      else resolve(m.result);
-    };
-    socket.send(JSON.stringify({id:requestId, method,params}));
-  });
-}
-async function tracedCommand(label,method,params={}) {
-  console.log(`[VERA-NAV] ${label}-start`);
-  const result=await command(method,params);
-  console.log(`[VERA-NAV] ${label}-complete`);
-  return result;
-}
-let context;
-const go=async path=>{
+const executablePath=process.env.VERA_TEST_FIREFOX;
+const browser=await firefox.launch({headless:true, executablePath, timeout:30000});
+let page;
+async function go(path) {
   console.log(`[VERA-NAV] navigate-start path=${path}`);
-  const result=await command('browsingContext.navigate',{context,url:origin+path,wait:'complete'});
-  console.log(`[VERA-NAV] navigate-complete path=${path}`);
-  return result;
-};
+  await page.goto(origin+path,{waitUntil:'load'});
+}
 async function run(expression,label='script.evaluate') {
   console.log(`[VERA-NAV] ${label}-start`);
-  const result=await command('script.evaluate',{target:{context},expression,awaitPromise:true});
-  if(result.type==='exception') throw new Error(`script.evaluate (${label}): ${result.exceptionDetails.text}`);
-  console.log(`[VERA-NAV] ${label}-complete`);
-  return result.result.value;
+  let timer;
+  try {
+    return await Promise.race([
+      page.evaluate(expression),
+      new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(`${label} timed out`)),120000);})
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
+const keys={'\uE007':'Enter','\uE015':'ArrowDown','\uE00C':'Escape','\uE004':'Tab'};
 async function key(value) {
-  await command('input.performActions',{context,actions:[{type:'key',id:'keyboard',actions:[
-    {type:'keyDown',value},{type:'keyUp',value}
-  ]}]});
+  await page.keyboard.press(keys[value] ?? value);
 }
 
 async function checkSourcingLookup() {
@@ -195,12 +153,12 @@ async function inspect(pages, width) {
   return JSON.stringify(rows);
 }
 try {
-  console.log('[VERA-NAV] websocket-open-start');
-  await waitForBiDi('websocket-open',15000,resolve=>{socket.onopen=resolve;});
-  console.log('[VERA-NAV] websocket-open-complete');
-  await tracedCommand('session-new','session.new',{capabilities:{}});
-  ({context}=await tracedCommand('browsing-context-create','browsingContext.create',{type:'tab'}));
-  await tracedCommand('log-subscribe','session.subscribe',{events:['log.entryAdded']});
+  console.log(`[VERA-NAV] Firefox ${browser.version()} creating page`);
+  page=await browser.newPage();
+  page.on('console',msg=>{
+    if(msg.text().startsWith('[VERA-NAV]')) console.log(msg.text());
+  });
+  page.on('crash',()=>console.error('[VERA-NAV] Firefox page crashed'));
   await go('/__scan');
   const results=[];
   for(const width of [1366,390]) {
@@ -209,7 +167,7 @@ try {
     fs.writeFileSync(output,JSON.stringify(results));
   }
   for(const width of [1366,390]) {
-    await command('browsingContext.setViewport',{context,viewport:{width,height:850}});
+    await page.setViewportSize({width,height:850});
     await checkSourcingLookup();
     await go('/web/index.html');
     const selector=width>900?'[aria-controls=vera-menu]':'[aria-controls=vera-mobile]';
@@ -228,4 +186,4 @@ try {
     assert.equal(await run('location.pathname'),'/web/recover.html');
   }
   console.log(results.length+' views, '+results.reduce((n,r)=>n+r.controls,0)+' visible controls');
-} finally {socket.close();}
+} finally {await browser.close();}

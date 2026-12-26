@@ -40,16 +40,9 @@ def test_private_upload_root(monkeypatch, tmp_path):
 @pytest.mark.skipif(not os.getenv("VERA_TEST_FIREFOX"), reason="Set VERA_TEST_FIREFOX to the Firefox executable")
 def test_public_pages_in_firefox(tmp_path, web_app):
     import json
-    import socket
     import subprocess
     import threading
-    import time
     from werkzeug.serving import make_server
-
-    def port():
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            return s.getsockname()[1]
 
     # Prevent remote requests and data access from the public inventory scan.
     def isolated(environ, respond):
@@ -68,35 +61,18 @@ def test_public_pages_in_firefox(tmp_path, web_app):
     server = make_server("127.0.0.1", 0, isolated, threaded=True)
     thread = threading.Thread(target=server.serve_forever,daemon=True)
     thread.start()
-    debug = port()
-    profile = tmp_path / "profile"
-    profile.mkdir()
     report = Path(os.getenv("VERA_NAV_REPORT", tmp_path / "views.json"))
-    # File-backed streams avoid blocking Firefox on a full pipe during the scan.
-    logs = [tmp_path / f"firefox.{stream}" for stream in ("stdout", "stderr")]
-    browser = None
     try:
-        with logs[0].open("wb") as out, logs[1].open("wb") as err:
-            browser = subprocess.Popen(
-                [os.environ["VERA_TEST_FIREFOX"], "--headless", "--no-remote",
-                 "--profile", str(profile), "--remote-debugging-port", str(debug), "about:blank"],
-                stdout=out, stderr=err,
-            )
-        for _ in range(80):
-            if browser.poll() is not None:
-                pytest.fail(f"Firefox exited before BiDi startup (exit code {browser.returncode})")
-            try:
-                with socket.create_connection(("127.0.0.1",debug), timeout=.25):
-                    break
-            except OSError:
-                time.sleep(.1)
-        else:
-            pytest.fail(f"Firefox BiDi port {debug} did not become ready")
         pages = sorted(p.relative_to(SITE).as_posix() for p in SITE.rglob("*.html"))
         try:
-            subprocess.run(["node", str(Path(__file__).with_suffix(".mjs")), f"http://127.0.0.1:{server.server_port}",
-                            str(debug), str(report)], input=json.dumps(pages),text=True,timeout=300,check=True,
-                           capture_output=True)
+            # Playwright owns Firefox and its profile. Include browser process
+            # output in the captured failure report without logging API traffic.
+            subprocess.run(
+                ["node", str(Path(__file__).with_suffix(".mjs")),
+                 f"http://127.0.0.1:{server.server_port}", str(report)],
+                input=json.dumps(pages), text=True, errors="replace", timeout=300,
+                check=True, capture_output=True, env={**os.environ, "DEBUG": "pw:browser"},
+            )
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             stdout = exc.stdout or ""
             stderr = exc.stderr or ""
@@ -115,51 +91,14 @@ def test_public_pages_in_firefox(tmp_path, web_app):
         primary = sys.exc_info()[1]
         cleanup_errors = []
 
-        def diagnostic(message):
+        def attempt(label, action):
             try:
-                print(message, file=sys.stderr)
-            except Exception:
-                if primary is not None:
-                    primary.add_note(message)
-
-        def attempt(label, action, **kwargs):
-            try:
-                return action(**kwargs)
+                action()
             except Exception as exc:
                 cleanup_errors.append(f"{label}: {type(exc).__name__}: {exc}")
-                return None
 
         attempt("Server shutdown", server.shutdown)
         attempt("Server close", server.server_close)
-        if browser is not None:
-            if attempt("Firefox poll", browser.poll) is None:
-                attempt("Firefox terminate", browser.terminate)
-                try:
-                    browser.wait(timeout=12)
-                except subprocess.TimeoutExpired as exc:
-                    diagnostic(f"Firefox wait: {exc}. Trying kill.")
-                    if primary is not None:
-                        primary.add_note(f"Firefox wait: {exc}. Trying kill.")
-                    attempt("Firefox kill", browser.kill)
-                    attempt("Firefox wait after kill", browser.wait, timeout=5)
-                except Exception as exc:
-                    cleanup_errors.append(f"Firefox wait: {type(exc).__name__}: {exc}")
-            else:
-                diagnostic(f"Firefox exited with code {browser.returncode}")
-
-        # A missing stream must not suppress the other stream or fail the test.
-        for log in logs:
-            try:
-                with log.open("rb") as stream:
-                    stream.seek(max(0, log.stat().st_size - 8192))
-                    diagnostic(f"[{log.name} tail] {stream.read(8192).decode(errors='replace')}")
-            except Exception as exc:
-                message = f"Cannot collect {log.name}: {type(exc).__name__}: {exc}"
-                if primary is not None:
-                    primary.add_note(message)
-                else:
-                    diagnostic(message)
-
         if cleanup_errors:
             if primary is None:
                 pytest.fail("\n".join(cleanup_errors))
