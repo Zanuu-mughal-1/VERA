@@ -42,24 +42,33 @@ async function checkSourcingLookup() {
         ({...item, display_label, application_id}))});
     document.querySelector('#candidate-search input').focus();
   })()`);
+  async function submitSearch() {
+    await key('\uE007');
+    // Input clears the results; the submit handler re-enables the button after rendering.
+    await page.waitForFunction(() =>
+      document.querySelector('#candidate-search button:enabled') &&
+      Boolean(document.querySelector('#candidate-search-results').textContent.trim()),
+      undefined, {timeout: 5000});
+  }
   for (const char of 'cand-103') await key(char);
   assert.equal(await run('document.querySelector("#matches") === null'), true);
-  await key('\uE007');
+  await submitSearch();
   const results = 'document.querySelector("#candidate-search-results")';
   assert.equal(await run(results + '.querySelectorAll("article").length'), 1);
   assert.equal(await run(results + '.querySelector("small").textContent'), 'CAND-103');
   assert.equal(await run(results + '.querySelector("p").textContent'), '1 application found');
   await key('9');
   assert.equal(await run(results + '.textContent'), '');
-  await key('\uE007');
+  await submitSearch();
   assert.match(await run(results + '.textContent'), /No visible applications/);
   assert.equal(await run(results + '.querySelectorAll("article").length'), 0);
   for (const [query, count] of [['engineer', 2], ['data engineer', 1], ['unknown role', 0]]) {
     await run('document.querySelector("#candidate-search input").select()');
     for (const char of query) await key(char);
-    await key('\uE007');
+    await submitSearch();
     assert.equal(await run(results + '.querySelectorAll("article").length'), count);
     assert.equal(await run(results + '.querySelectorAll("a[href*=sources]").length'), 0);
+    if (!count) assert.match(await run(results + '.textContent'), /No matches for/);
     if (count) {
       assert.equal(await run(results + '.querySelector("h3").textContent'), 'Data Engineer');
       assert.equal(await run(results + '.querySelector("small").textContent'), 'Job posting');
