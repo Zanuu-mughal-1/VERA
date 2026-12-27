@@ -1,33 +1,32 @@
-// Firefox WebDriver BiDi, driven against the isolated server in test_site_navigation.py.
+// Use the Firefox build and transport managed by the same Playwright release.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const [origin, port, output] = process.argv.slice(2);
+import {createRequire} from 'node:module';
+const {firefox}=createRequire(import.meta.url)('playwright');
+const [origin, output] = process.argv.slice(2);
 const pages = JSON.parse(fs.readFileSync(0,'utf8'));
-const socket = new WebSocket('ws://127.0.0.1:'+port+'/session');
-await new Promise((resolve,reject)=>{socket.onopen=resolve;socket.onerror=reject;});
-let id=0;
-function command(method,params={}) {
-  return new Promise((resolve,reject)=>{
-    socket.onmessage = event=>{
-      const m=JSON.parse(event.data);
-      if(m.id!==id) return;
-      if(m.error) reject(new Error(m.message)); else resolve(m.result);
-    };
-    socket.send(JSON.stringify({id:++id, method,params}));
-  });
+const executablePath=process.env.VERA_TEST_FIREFOX;
+const browser=await firefox.launch({headless:true, executablePath, timeout:30000});
+let page;
+async function go(path) {
+  console.log(`[VERA-NAV] navigate-start path=${path}`);
+  await page.goto(origin+path,{waitUntil:'load'});
 }
-await command('session.new',{capabilities:{}});
-const {context}=await command('browsingContext.create',{type:'tab'});
-const go=path=>command('browsingContext.navigate',{context,url:origin+path,wait:'complete'});
-async function run(expression) {
-  const result=await command('script.evaluate',{target:{context},expression,awaitPromise:true});
-  if(result.type==='exception') throw new Error(result.exceptionDetails.text);
-  return result.result.value;
+async function run(expression,label='script.evaluate') {
+  console.log(`[VERA-NAV] ${label}-start`);
+  let timer;
+  try {
+    return await Promise.race([
+      page.evaluate(expression),
+      new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(`${label} timed out`)),120000);})
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
+const keys={'\uE007':'Enter','\uE015':'ArrowDown','\uE00C':'Escape','\uE004':'Tab'};
 async function key(value) {
-  await command('input.performActions',{context,actions:[{type:'key',id:'keyboard',actions:[
-    {type:'keyDown',value},{type:'keyUp',value}
-  ]}]});
+  await page.keyboard.press(keys[value] ?? value);
 }
 
 async function checkSourcingLookup() {
@@ -43,24 +42,33 @@ async function checkSourcingLookup() {
         ({...item, display_label, application_id}))});
     document.querySelector('#candidate-search input').focus();
   })()`);
+  async function submitSearch() {
+    await key('\uE007');
+    // Input clears the results; the submit handler re-enables the button after rendering.
+    await page.waitForFunction(() =>
+      document.querySelector('#candidate-search button:enabled') &&
+      Boolean(document.querySelector('#candidate-search-results').textContent.trim()),
+      undefined, {timeout: 5000});
+  }
   for (const char of 'cand-103') await key(char);
   assert.equal(await run('document.querySelector("#matches") === null'), true);
-  await key('\uE007');
+  await submitSearch();
   const results = 'document.querySelector("#candidate-search-results")';
   assert.equal(await run(results + '.querySelectorAll("article").length'), 1);
   assert.equal(await run(results + '.querySelector("small").textContent'), 'CAND-103');
   assert.equal(await run(results + '.querySelector("p").textContent'), '1 application found');
   await key('9');
   assert.equal(await run(results + '.textContent'), '');
-  await key('\uE007');
+  await submitSearch();
   assert.match(await run(results + '.textContent'), /No visible applications/);
   assert.equal(await run(results + '.querySelectorAll("article").length'), 0);
   for (const [query, count] of [['engineer', 2], ['data engineer', 1], ['unknown role', 0]]) {
     await run('document.querySelector("#candidate-search input").select()');
     for (const char of query) await key(char);
-    await key('\uE007');
+    await submitSearch();
     assert.equal(await run(results + '.querySelectorAll("article").length'), count);
     assert.equal(await run(results + '.querySelectorAll("a[href*=sources]").length'), 0);
+    if (!count) assert.match(await run(results + '.textContent'), /No matches for/);
     if (count) {
       assert.equal(await run(results + '.querySelector("h3").textContent'), 'Data Engineer');
       assert.equal(await run(results + '.querySelector("small").textContent'), 'Job posting');
@@ -72,20 +80,28 @@ async function checkSourcingLookup() {
 async function inspect(pages, width) {
   const rows=[];
   for(const page of pages) {
+    const log=phase=>console.log(`[VERA-NAV] width=${width} page=${page} phase=${phase}`);
+    log('iframe-load-start');
     const frame=document.createElement('iframe');
     frame.width=width;frame.height=860;
-    const done=new Promise(resolve=>{frame.onload=resolve;});
+    const done=new Promise(resolve=>{
+      frame.addEventListener('load',()=>{log('iframe-load-event');resolve();},{once:true});
+    });
     frame.src='/web/'+page;
     document.body.append(frame);
     await done;
+    log('iframe-load-complete');
     await new Promise(r=>setTimeout(r,25));
     if(page==='workspace.html') {
+      log('signed-out-redirect-wait-start');
       for(let attempt=0;attempt<50;attempt++){
         if(frame.contentWindow.location.pathname.endsWith('/sign-in.html') && frame.contentDocument.readyState==='complete') break;
         await new Promise(resolve=>setTimeout(resolve,30));
       }
       if(!frame.contentWindow.location.pathname.endsWith('/sign-in.html')) throw new Error('Signed-out workspace did not redirect');
+      log('signed-out-redirect-complete');
     }
+    log('dom-scan-start');
     const doc=frame.contentDocument;
     const row={page,width,issues:[],controls:0,menus:0};
     if (!doc.body || !doc.title || doc.title.startsWith('404')) row.issues.push('Page unavailable');
@@ -141,19 +157,26 @@ async function inspect(pages, width) {
     }
     rows.push(row);
     frame.remove();
+    log('page-audit-complete');
   }
   return JSON.stringify(rows);
 }
 try {
+  console.log(`[VERA-NAV] Firefox ${browser.version()} creating page`);
+  page=await browser.newPage();
+  page.on('console',msg=>{
+    if(msg.text().startsWith('[VERA-NAV]')) console.log(msg.text());
+  });
+  page.on('crash',()=>console.error('[VERA-NAV] Firefox page crashed'));
   await go('/__scan');
   const results=[];
   for(const width of [1366,390]) {
-    const rows=JSON.parse(await run('('+inspect.toString()+')('+JSON.stringify(pages)+','+width+')'));
+    const rows=JSON.parse(await run('('+inspect.toString()+')('+JSON.stringify(pages)+','+width+')',`public-scan-width-${width}`));
     results.push(...rows);
     fs.writeFileSync(output,JSON.stringify(results));
   }
   for(const width of [1366,390]) {
-    await command('browsingContext.setViewport',{context,viewport:{width,height:850}});
+    await page.setViewportSize({width,height:850});
     await checkSourcingLookup();
     await go('/web/index.html');
     const selector=width>900?'[aria-controls=vera-menu]':'[aria-controls=vera-mobile]';
@@ -172,4 +195,4 @@ try {
     assert.equal(await run('location.pathname'),'/web/recover.html');
   }
   console.log(results.length+' views, '+results.reduce((n,r)=>n+r.controls,0)+' visible controls');
-} finally {socket.close();}
+} finally {await browser.close();}

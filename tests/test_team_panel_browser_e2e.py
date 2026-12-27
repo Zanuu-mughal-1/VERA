@@ -305,8 +305,6 @@ def test_team_add_update_and_remove_with_csrf_on_desktop(live_server_url: str) -
         browser = pw.chromium.launch()
         page = browser.new_page(viewport={"width": 1280, "height": 800})
         recorded = _install_team_mocks(page, ws_role="owner")
-        page.on("dialog", lambda dialog: dialog.accept())
-
         page.goto(f"{live_server_url}/web/workspace.html#team")
         page.wait_for_selector("#member-add")
 
@@ -327,6 +325,7 @@ def test_team_add_update_and_remove_with_csrf_on_desktop(live_server_url: str) -
 
         # Remove member
         page.click(f"button[data-remove-member='{NEW_USER_ID}']")
+        page.locator("dialog.live-modal [data-confirm-ok]").click()
         page.wait_for_selector(f"form[data-member-form='{NEW_USER_ID}']", state="detached")
         assert page.locator("#notice:has-text('Workspace member removed.')").is_visible()
 

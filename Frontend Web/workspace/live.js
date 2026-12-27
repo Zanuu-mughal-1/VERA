@@ -1,7 +1,6 @@
 (() => {
   'use strict';
   const url = new URL(location.href);
-  if (url.searchParams.get('demo') === '1') return;
   if (['#analyze', '#quick-review'].includes(url.hash)) {
     url.searchParams.delete('demo');
     url.hash = url.hash === '#quick-review' ? 'review' : 'jobs';

@@ -225,7 +225,7 @@ def seed_all(admin_engine: Engine) -> Dict[str, int]:
                 ],
                 "requirements": [
                     {"id": "req_ml_py", "kind": "must_have", "skill": "Python & PyTorch", "weight": 15, "aliases": ["pytorch", "scikit-learn"]},
-                    {"id": "req_llm", "kind": "must_have", "skill": "LLM Evaluation & RAG", "weight": 15, "aliases": ["embeddings", "pgvector"]},
+                    {"id": "req_llm", "kind": "must_have", "skill": "LLM Evaluation & Retrieval", "weight": 15, "aliases": ["embeddings", "semantic search"]},
                     {"id": "req_mlops", "kind": "nice_to_have", "skill": "MLOps & Tracking", "weight": 6, "aliases": ["MLflow", "Docker"]},
                 ],
             },
@@ -846,8 +846,8 @@ def seed_all(admin_engine: Engine) -> Dict[str, int]:
                 "resume-primary",
                 [
                     ("summary", "Summary", "[REDACTED_NAME] is an applied ML engineer building grounded RAG pipelines, semantic search indexes, and automated LLM evaluation harnesses."),
-                    ("experience", "Experience", "Improved retrieval precision@5 by 24% using hybrid BM25 + pgvector reranking and systematic offline benchmarks."),
-                    ("skills", "Skills", "Python, PyTorch, pgvector, Transformers, MLflow, FastAPI, Docker."),
+                    ("experience", "Experience", "Improved retrieval precision@5 by 24% using hybrid BM25 and semantic reranking with systematic offline benchmarks."),
+                    ("skills", "Skills", "Python, PyTorch, semantic retrieval, Transformers, MLflow, FastAPI, Docker."),
                 ],
             ),
             (
@@ -1239,7 +1239,7 @@ def seed_all(admin_engine: Engine) -> Dict[str, int]:
             ("note:2", "data_engineer", "CAND-104", 6, "Confirmed comfort with PySpark incremental loads and Airflow backfills."),
             ("note:3", "backend", "CAND-108", 12, "Compensation expectations align with our senior band; equity details matter most to candidate."),
             ("note:4", "backend", "CAND-110", 5, "Strong open-source contributions in SQLAlchemy migrations and API reliability."),
-            ("note:5", "aiml", "CAND-115", 4, "Published benchmark comparing pgvector HNSW vs IVFFlat recall at scale."),
+            ("note:5", "aiml", "CAND-115", 4, "Published benchmark comparing search index recall and query latency at scale."),
             ("note:6", "aiml", "CAND-116", 3, "Available to start with 2 weeks notice; prefers remote PKT overlap hours."),
             ("note:7", "designer", "CAND-121", 15, "Team praised clarity of portfolio storytelling and accessibility discipline."),
             ("note:8", "designer", "CAND-122", 7, "Prep note: ask about design-to-engineering handoff process for dense table views."),

@@ -930,6 +930,96 @@ def test_pg_b02_t8_full_release_gate_t06_recovery_and_t07_revocation_restart(mon
 
 
 @pytest.mark.pg
+def test_pg_workers_claim_distinct_tasks_while_first_claim_is_uncommitted():
+    import sqlalchemy as sa
+    from app.db.session import bind_rls_context, create_rls_engine
+    from app.services.persistence import (
+        approve_job_version, claim_next_task, create_idempotent_evaluation_run, create_job,
+    )
+    from scripts.bootstrap_b02 import assert_operator_session, bootstrap_workspace_and_owner
+
+    admin_url, app_url = _require_pg_t8_urls()
+    admin = sa.create_engine(admin_url)
+    app_engine = create_rls_engine(app_url)
+    prefix = f"queue-{uuid.uuid4().hex[:12]}"
+    try:
+        with admin.begin() as conn:
+            assert_operator_session(conn, allow_test_admin=True)
+            boot = bootstrap_workspace_and_owner(
+                conn, workspace_slug=f"{prefix}-alpha", workspace_name="Queue isolation",
+                owner_email=f"{prefix}-owner@synthetic.vera.invalid",
+                owner_password=secrets.token_urlsafe(24), bcrypt_cost=4,
+            )
+        ws, owner = boot.workspace_id, boot.owner_user_id
+
+        with app_engine.begin() as conn:
+            bind_rls_context(conn, user_id=owner, workspace_id=ws)
+            job = create_job(
+                conn,
+                workspace_id=ws,
+                creator_user_id=owner,
+                title=f"{prefix}: Queue test",
+                role_title="Engineer",
+                requirements=[{"id": "req_py", "skill": "Python", "kind": "must_have", "weight": 15, "aliases": []}],
+                is_restricted=True,
+                creator_job_role="hiring_manager",
+                creator_can_export=True,
+            )
+            approve_job_version(
+                conn,
+                workspace_id=ws,
+                job_id=job.job_id,
+                approver_user_id=owner,
+                expected_version=1,
+                job_version_id=job.job_version_id,
+            )
+            # Metadata only: no provider resolution, evaluation or result fabrication.
+            runs = [
+                create_idempotent_evaluation_run(
+                    conn, workspace_id=ws, job_id=job.job_id, job_version_id=job.job_version_id,
+                    triggered_by=owner, idempotency_key=f"{prefix}-{tag}",
+                    provider="mock", model="mock-heuristic", enrich=False, top_n=10,
+                    file_hashes=[tag * 64], trace_id=f"{prefix}-{tag}",
+                )
+                for tag in ("a", "b")
+            ]
+
+        # Keep A's lock open while B polls the same queue, without timing sleeps.
+        with app_engine.begin() as first:
+            bind_rls_context(first, user_id=owner, workspace_id=ws)
+            a = claim_next_task(first, workspace_id=ws, worker_id="worker-a")
+            assert a is not None
+            with app_engine.begin() as second:
+                bind_rls_context(second, user_id=owner, workspace_id=ws)
+                second.execute(sa.text("SET LOCAL lock_timeout = '2s'"))
+                b = claim_next_task(second, workspace_id=ws, worker_id="worker-b")
+                assert b is not None and b.task_id != a.task_id
+                assert b.claim_token != a.claim_token
+                assert claim_next_task(second, workspace_id=ws, worker_id="worker-c") is None
+
+        with app_engine.begin() as conn:
+            bind_rls_context(conn, user_id=owner, workspace_id=ws)
+            rows = conn.execute(sa.text("""
+                SELECT t.id, t.run_id, t.worker_id, t.claim_token, t.state, t.attempts,
+                       t.lease_generation, t.lease_expires_at > clock_timestamp(), r.status
+                FROM public.evaluation_tasks t JOIN public.evaluation_runs r
+                  ON r.workspace_id = t.workspace_id AND r.id = t.run_id
+                WHERE t.workspace_id = :ws AND r.job_id = :job
+            """), {"ws": ws, "job": job.job_id}).all()
+            assert {(row[0], row[1]) for row in rows} == {(r.task_id, r.run_id) for r in runs}
+            assert set(rows) == {
+                (c.task_id, c.run_id, worker, c.claim_token, "claimed", 1, 1, True, "running")
+                for c, worker in ((a, "worker-a"), (b, "worker-b"))
+            }
+    finally:
+        app_engine.dispose()
+        try:
+            _cleanup_seeded_prefix(admin, prefix=prefix)
+        finally:
+            admin.dispose()
+
+
+@pytest.mark.pg
 @pytest.mark.usefixtures("offline_evaluation")
 def test_pg_seeder_claims_only_intended_task_without_touching_unrelated_or_exhausted_tasks(monkeypatch):
     import sqlalchemy as sa

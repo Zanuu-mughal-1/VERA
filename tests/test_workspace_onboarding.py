@@ -159,6 +159,9 @@ def test_first_workspace_and_manual_pipeline(web_app, monkeypatch):
     assert outsider.post("/api/v1/auth/workspace", json={"workspace_id": other["workspace_id"]},
                          headers=outsider_headers).status_code == 200
     assert outsider.get(search).json["applications"] == []
+    # The same exact reference matched in the first workspace, but must be private here.
+    hidden = outsider.get(lookup + "cand-103")
+    assert hidden.status_code == 200 and hidden.json["candidates"] == []
 
 
 @pytest.mark.pg
